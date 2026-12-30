@@ -26,3 +26,9 @@ jobs:
           git add out/master_live.m3u out/kitkat_all.json out/kitkat_vod.json out/douban_home.json out/status.json
           git diff --cached --quiet || git commit -m "chore: refresh live & VOD rankings"
           git push
+      - name: Purge jsDelivr CDN cache
+        run: |
+          for f in master_live.m3u kitkat_all.json kitkat_vod.json douban_home.json status.json; do
+            curl -fsS --max-time 15 "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/out/${f}" || true
+            echo ""
+          done
