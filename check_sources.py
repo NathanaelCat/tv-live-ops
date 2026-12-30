@@ -898,7 +898,7 @@ def main() -> None:
 
     live_base_url = os.environ.get(
         "LIVE_BASE_URL",
-        "https://gh-proxy.com/https://raw.githubusercontent.com/NathanaelCat/tv-live-ops/main/out",
+        "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out",
     ).rstrip("/")
     kitkat_cfg = {
         "sites": [

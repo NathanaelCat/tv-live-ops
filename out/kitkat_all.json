@@ -68,7 +68,7 @@
     {
       "name": "实测精选(413台)",
       "type": 0,
-      "url": "https://gh-proxy.com/https://raw.githubusercontent.com/NathanaelCat/tv-live-ops/main/out/master_live.m3u",
+      "url": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/master_live.m3u",
       "playerType": 1,
       "ua": "okhttp/3.12.13"
     }

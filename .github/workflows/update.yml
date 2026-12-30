@@ -18,7 +18,7 @@ jobs:
           python-version: "3.12"
       - run: python check_sources.py
         env:
-          LIVE_BASE_URL: https://gh-proxy.com/https://raw.githubusercontent.com/${{ github.repository }}/main/out
+          LIVE_BASE_URL: https://fastly.jsdelivr.net/gh/${{ github.repository }}@main/out
       - name: Commit updated playlists
         run: |
           git config user.name "github-actions[bot]"
