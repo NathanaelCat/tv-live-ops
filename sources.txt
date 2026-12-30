@@ -16,13 +16,13 @@ live|peterhchina|https://peterhchina.github.io/iptv/IPTV-V4.m3u
 live|hzxswjy|https://raw.githubusercontent.com/hzxswjy/tvbox-config/main/live.txt
 live|freetv|http://freetv.us.ci/live.m3u
 
-# === VOD 点播源（Type 1 纯 JSON 采集接口，无 jar 依赖）===
+# === VOD 点播源（Type 1 纯 JSON 采集接口，无 jar 依赖；红牛/金鹰实测 TLS 1.2 + 直链 m3u8 优先）===
+vod|红牛采集|https://www.hongniuzy3.com/api.php/provide/vod/
 vod|金鹰采集|https://jyzyapi.com/api.php/provide/vod/
 vod|虎牙采集|https://www.huyaapi.com/api.php/provide/vod/
 vod|光速采集|https://api.guangsuapi.com/api.php/provide/vod/
-vod|豪华B采集|https://hhzyapi.com/api.php/provide/vod/
-vod|大众采集|https://cdn.dzzyapi.com/api.php/provide/vod/
-vod|红牛采集|https://www.hongniuzy3.com/api.php/provide/vod
-vod|豪华采集|https://www.haohuazy.com/api.php/provide/vod
+vod|豪华采集|https://www.haohuazy.com/api.php/provide/vod/
 vod|速播采集|https://subocj.com/api.php/provide/vod/
 vod|巨量采集|https://api.juliang.live/api/provide/vod/
+vod|如意采集|https://cj.rycjapi.com/api.php/provide/vod/
+vod|魔都采集|https://www.mdzyapi.com/api.php/provide/vod/

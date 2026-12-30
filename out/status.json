@@ -1,153 +1,159 @@
 {
-  "updated_at": "2026-12-30 19:02:11 CST",
-  "elapsed_sec": 405.7,
+  "updated_at": "2026-12-30 20:01:43 CST",
+  "elapsed_sec": 328.3,
   "feeds_ok": 13,
   "feeds_total": 13,
-  "probed_urls": 5227,
-  "valid_media_urls": 1688,
-  "frozen_hls_rejected": 7,
-  "total_channels": 412,
-  "total_streams": 723,
+  "probed_urls": 3550,
+  "valid_media_urls": 997,
+  "frozen_hls_rejected": 8,
+  "total_channels": 93,
+  "total_streams": 317,
   "group_counts": {
-    "央视频道": 34,
-    "卫视频道": 48,
-    "山西本地": 3,
-    "电影与轮播": 134,
-    "少儿动漫": 17,
-    "纪录体育戏曲": 37,
-    "港澳台精选": 100,
-    "其他精选": 39
+    "央视频道": 20,
+    "卫视频道": 34,
+    "山西本地": 2,
+    "电影与轮播": 21,
+    "戏曲纪录体育": 10,
+    "少儿卡通": 6
   },
   "key_channels": {
     "CCTV-1": {
-      "lines": 4,
-      "top_speed_kbps": 2752.7,
+      "lines": 5,
+      "top_speed_kbps": 3282.1,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-1-HQ/G_CCTV-1-HQ.m3u8"
     },
     "CCTV-2": {
-      "lines": 3,
-      "top_speed_kbps": 3240.5,
-      "top_url": "http://45.192.97.170:8880/play/265868.m3u8"
+      "lines": 5,
+      "top_speed_kbps": 3282.1,
+      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-2-HQ/G_CCTV-2-HQ.m3u8"
     },
     "CCTV-3": {
-      "lines": 3,
-      "top_speed_kbps": 2723.4,
-      "top_url": "http://45.192.97.170:8880/play/265869.m3u8"
+      "lines": 5,
+      "top_speed_kbps": 3282.1,
+      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-3-HQ/G_CCTV-3-HQ.m3u8"
     },
     "CCTV-4": {
       "lines": 5,
-      "top_speed_kbps": 2723.4,
+      "top_speed_kbps": 4129.0,
       "top_url": "http://45.192.97.170:8880/play/265870.m3u8"
     },
     "CCTV-5": {
       "lines": 5,
-      "top_speed_kbps": 2348.6,
+      "top_speed_kbps": 3282.1,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-5-HQ/G_CCTV-5-HQ.m3u8"
     },
     "CCTV-6": {
-      "lines": 3,
-      "top_speed_kbps": 2752.7,
+      "lines": 5,
+      "top_speed_kbps": 4129.0,
       "top_url": "http://45.192.97.170:8880/play/265872.m3u8"
     },
     "CCTV-7": {
-      "lines": 4,
-      "top_speed_kbps": 2048.0,
-      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-7-HQ/G_CCTV-7-HQ.m3u8"
+      "lines": 5,
+      "top_speed_kbps": 2495.0,
+      "top_url": "https://piccpndali.v.myalicdn.com/audio/cctv7_2.m3u8"
     },
     "CCTV-8": {
-      "lines": 2,
-      "top_speed_kbps": 2327.3,
-      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-8-HQ/G_CCTV-8-HQ.m3u8"
+      "lines": 5,
+      "top_speed_kbps": 4063.5,
+      "top_url": "http://45.192.97.170:8880/play/265874.m3u8"
     },
     "CCTV-9": {
-      "lines": 4,
-      "top_speed_kbps": 2327.3,
+      "lines": 5,
+      "top_speed_kbps": 3282.1,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-9-HQ/G_CCTV-9-HQ.m3u8"
     },
     "CCTV-10": {
       "lines": 5,
-      "top_speed_kbps": 1168.9,
+      "top_speed_kbps": 3282.1,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-10-HQ/G_CCTV-10-HQ.m3u8"
     },
     "CCTV-11": {
-      "lines": 4,
-      "top_speed_kbps": 2348.6,
+      "lines": 5,
+      "top_speed_kbps": 1815.6,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-11-HQ/G_CCTV-11-HQ.m3u8"
     },
     "CCTV-12": {
       "lines": 5,
-      "top_speed_kbps": 3282.1,
+      "top_speed_kbps": 2348.6,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-12-HQ/G_CCTV-12-HQ.m3u8"
     },
     "CCTV-13": {
-      "lines": 3,
-      "top_speed_kbps": 3282.1,
+      "lines": 5,
+      "top_speed_kbps": 2723.4,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-13-HQ/G_CCTV-13-HQ.m3u8"
     },
     "CCTV-14": {
       "lines": 5,
       "top_speed_kbps": 3282.1,
-      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-14-HQ/G_CCTV-14-HQ.m3u8"
+      "top_url": "https://event.pull.hebtv.com/jishi/cp2.m3u8"
     },
     "CCTV-15": {
       "lines": 5,
-      "top_speed_kbps": 3240.5,
-      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-15-HQ/G_CCTV-15-HQ.m3u8"
+      "top_speed_kbps": 2048.0,
+      "top_url": "http://120.211.62.180:8000/hls/15/index.m3u8"
     },
     "CCTV-16": {
       "lines": 5,
-      "top_speed_kbps": 962.3,
+      "top_speed_kbps": 2080.1,
       "top_url": "https://piccpndali.v.myalicdn.com/audio/cctv16_2.m3u8"
     },
     "CCTV-17": {
-      "lines": 4,
-      "top_speed_kbps": 2723.4,
+      "lines": 5,
+      "top_speed_kbps": 1828.6,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-17-HQ/G_CCTV-17-HQ.m3u8"
     },
     "CCTV-5+": {
       "lines": 5,
-      "top_speed_kbps": 3282.1,
+      "top_speed_kbps": 4129.0,
       "top_url": "http://112.64.108.59:7788/641886773"
     },
     "CCTV-4K": {
       "lines": 2,
-      "top_speed_kbps": 682.7,
+      "top_speed_kbps": 565.1,
       "top_url": "http://vip1.xinketongxun.fun:8082/tsfile/live/1026_1.m3u8"
     },
     "山西卫视": {
-      "lines": 5,
-      "top_speed_kbps": 3282.1,
+      "lines": 4,
+      "top_speed_kbps": 2723.4,
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/SXWS/SXWS.m3u8"
     },
     "湖南卫视": {
-      "lines": 5,
-      "top_speed_kbps": 817.9,
-      "top_url": "http://vpn.famcloud.top:9878/rtp/239.3.1.132:8012"
+      "lines": 3,
+      "top_speed_kbps": 820.5,
+      "top_url": "http://joyznm.i234.me:20000/rtp/239.3.1.132:8012"
     },
     "浙江卫视": {
       "lines": 5,
-      "top_speed_kbps": 2752.7,
-      "top_url": "http://ali-xwl.cztv.com/live/channel011080Plxw.m3u8"
+      "top_speed_kbps": 1641.0,
+      "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_ZHEJIANG-HQ/G_ZHEJIANG-HQ.m3u8"
     },
     "东方卫视": {
       "lines": 5,
-      "top_speed_kbps": 2752.7,
+      "top_speed_kbps": 3282.1,
       "top_url": "http://bp-resource-dfl.bestv.cn/148/3/video.m3u8"
     },
     "河北卫视": {
       "lines": 5,
-      "top_speed_kbps": 3282.1,
+      "top_speed_kbps": 4129.0,
       "top_url": "http://event.pull.hebtv.com/jishi/weishi_tingyun.m3u8"
     }
   },
-  "vod_ok": 7,
+  "vod_ok": 8,
   "vod_total": 9,
   "vod_results": [
+    {
+      "name": "红牛采集",
+      "api": "https://www.hongniuzy3.com/api.php/provide/vod/",
+      "ok": true,
+      "latency_ms": 1140,
+      "class_count": 44,
+      "list_count": 20
+    },
     {
       "name": "金鹰采集",
       "api": "https://jyzyapi.com/api.php/provide/vod/",
       "ok": true,
-      "latency_ms": 985,
+      "latency_ms": 938,
       "class_count": 44,
       "list_count": 20
     },
@@ -155,7 +161,7 @@
       "name": "虎牙采集",
       "api": "https://www.huyaapi.com/api.php/provide/vod/",
       "ok": true,
-      "latency_ms": 1094,
+      "latency_ms": 1047,
       "class_count": 44,
       "list_count": 20
     },
@@ -163,49 +169,24 @@
       "name": "光速采集",
       "api": "https://api.guangsuapi.com/api.php/provide/vod/",
       "ok": true,
-      "latency_ms": 1046,
-      "class_count": 44,
-      "list_count": 20
-    },
-    {
-      "name": "豪华B采集",
-      "api": "https://hhzyapi.com/api.php/provide/vod/",
-      "ok": false,
-      "latency_ms": 5031,
-      "class_count": 0,
-      "list_count": 0,
-      "error": "<urlopen error _ssl.c:989: The handshake operation timed out>"
-    },
-    {
-      "name": "大众采集",
-      "api": "https://cdn.dzzyapi.com/api.php/provide/vod/",
-      "ok": false,
-      "latency_ms": 5031,
-      "class_count": 0,
-      "list_count": 0,
-      "error": "<urlopen error _ssl.c:989: The handshake operation timed out>"
-    },
-    {
-      "name": "红牛采集",
-      "api": "https://www.hongniuzy3.com/api.php/provide/vod",
-      "ok": true,
-      "latency_ms": 1235,
+      "latency_ms": 1000,
       "class_count": 44,
       "list_count": 20
     },
     {
       "name": "豪华采集",
-      "api": "https://www.haohuazy.com/api.php/provide/vod",
-      "ok": true,
-      "latency_ms": 1360,
-      "class_count": 48,
-      "list_count": 20
+      "api": "https://www.haohuazy.com/api.php/provide/vod/",
+      "ok": false,
+      "latency_ms": 5015,
+      "class_count": 0,
+      "list_count": 0,
+      "error": "<urlopen error _ssl.c:989: The handshake operation timed out>"
     },
     {
       "name": "速播采集",
       "api": "https://subocj.com/api.php/provide/vod/",
       "ok": true,
-      "latency_ms": 1030,
+      "latency_ms": 1688,
       "class_count": 44,
       "list_count": 20
     },
@@ -213,8 +194,24 @@
       "name": "巨量采集",
       "api": "https://api.juliang.live/api/provide/vod/",
       "ok": true,
-      "latency_ms": 2186,
+      "latency_ms": 2359,
       "class_count": 72,
+      "list_count": 20
+    },
+    {
+      "name": "如意采集",
+      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
+      "ok": true,
+      "latency_ms": 1547,
+      "class_count": 39,
+      "list_count": 20
+    },
+    {
+      "name": "魔都采集",
+      "api": "https://www.mdzyapi.com/api.php/provide/vod/",
+      "ok": true,
+      "latency_ms": 1094,
+      "class_count": 42,
       "list_count": 20
     }
   ],
@@ -230,14 +227,14 @@
       "name": "damon-cn",
       "url": "https://raw.githubusercontent.com/Damon-zhouyufeng/tvbox-sources/main/live_cn.m3u",
       "ok": true,
-      "entries": 181,
+      "entries": 180,
       "note": "direct"
     },
     {
       "name": "yylunbo",
       "url": "https://sub.ottiptv.cc/yylunbo.m3u",
       "ok": true,
-      "entries": 539,
+      "entries": 538,
       "note": "direct"
     },
     {
@@ -251,7 +248,7 @@
       "name": "suxuang",
       "url": "https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u",
       "ok": true,
-      "entries": 943,
+      "entries": 909,
       "note": "direct"
     },
     {
@@ -265,7 +262,7 @@
       "name": "supprise",
       "url": "https://fastly.jsdelivr.net/gh/Supprise0901/TVBox_live@main/live.txt",
       "ok": true,
-      "entries": 572,
+      "entries": 566,
       "note": "direct"
     },
     {
@@ -286,7 +283,7 @@
       "name": "iyouhun",
       "url": "https://www.iyouhun.com/tv/zb",
       "ok": true,
-      "entries": 6709,
+      "entries": 6698,
       "note": "direct"
     },
     {
@@ -307,10 +304,8 @@
       "name": "freetv",
       "url": "http://freetv.us.ci/live.m3u",
       "ok": true,
-      "entries": 245,
+      "entries": 244,
       "note": "direct"
     }
-  ],
-  "drm_pruned": 11,
-  "mislabeled_pruned": 11
+  ]
 }

@@ -57,7 +57,10 @@ BLACKLIST_DOMAIN_SUFFIXES = (
     "kwimgs.com",
 )
 
-BLACKLIST_URLS: set[str] = set()
+BLACKLIST_URLS: set[str] = {
+    "https://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SHANXI-HQ/G_SHANXI-HQ.m3u8",  # actually 陕西卫视 (orange S), NOT 山西卫视
+    "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_SHANXI-HQ/G_SHANXI-HQ.m3u8",
+}
 
 PREFERRED_HOSTS = (
     "cmsrict.com",
@@ -84,10 +87,8 @@ GROUP_ORDER = [
     "卫视频道",
     "山西本地",
     "电影与轮播",
-    "少儿动漫",
-    "纪录体育戏曲",
-    "港澳台精选",
-    "其他精选",
+    "戏曲纪录体育",
+    "少儿卡通",
 ]
 
 MAX_LINES_PER_GROUP = {
@@ -95,22 +96,59 @@ MAX_LINES_PER_GROUP = {
     "卫视频道": 5,
     "山西本地": 5,
     "电影与轮播": 3,
-    "少儿动漫": 3,
-    "纪录体育戏曲": 3,
-    "港澳台精选": 2,
-    "其他精选": 2,
+    "戏曲纪录体育": 3,
+    "少儿卡通": 3,
 }
 
 MAX_CANDIDATES_PER_CH = {
     "央视频道": 120,
     "卫视频道": 60,
     "山西本地": 25,
-    "电影与轮播": 12,
-    "少儿动漫": 6,
-    "纪录体育戏曲": 6,
-    "港澳台精选": 6,
-    "其他精选": 4,
+    "电影与轮播": 16,
+    "戏曲纪录体育": 10,
+    "少儿卡通": 10,
 }
+
+GROUP_MAX_CHANNELS = {
+    "电影与轮播": 25,
+    "戏曲纪录体育": 10,
+    "少儿卡通": 6,
+}
+
+CCTV_ALLOWED = {f"CCTV-{i}" for i in range(1, 18)} | {"CCTV-5+", "CCTV-4K", "CCTV-梨园"}
+
+MOVIE_OFFICIAL_SET = {
+    "CHC动作电影",
+    "CHC家庭影院",
+    "CHC影迷电影",
+    "CCTV怀旧剧场",
+    "CCTV第一剧场",
+    "CCTV风云剧场",
+    "都市剧场",
+    "欢笑剧场",
+    "怀旧剧场",
+    "湖南电影",
+    "湖南电视剧",
+    "浙江影视",
+    "浙江教科影视",
+    "南宁影视娱乐",
+    "陕西西部电影",
+    "上虞文化影院",
+    "绍兴文化影院",
+    "东阳影视生活",
+    "邵氏影院",
+}
+MOVIE_CAROUSEL_RE = re.compile(
+    r"^(?:周星驰|成龙|林正英|刘德华|沈腾|黄渤|徐峥|重温经典|香港电影|港片|国内喜剧|经典大片|春晚2025|春晚2024)"
+)
+MOVIE_NOISE_RE = re.compile(r"(：|:|!|！|带你|解锁|斗鱼|点歌)")
+DOC_SPORTS_OPERA_ALLOW_RE = re.compile(
+    r"^(?:梨园|河南梨园|戏曲|之江纪录|北京纪实|文旅纪录|广东体育|山东体育|风云足球|劲爆体育|睛彩篮球|天元围棋)"
+)
+KIDS_ALLOW_RE = re.compile(
+    r"^(?:卡酷少儿|金鹰卡通|炫动卡通|浙江少儿|深圳少儿|黑龙江少儿|嘉佳卡通|优漫卡通|哈哈炫动)"
+)
+VOD_PRIORITY_NAMES = {"红牛采集", "金鹰采集"}
 
 SATELLITE_PRIORITY = [
     "山西卫视",
@@ -364,26 +402,32 @@ def normalize_channel_name(raw_name: str) -> str:
         if m_sat:
             return m_sat.group(1)
 
+    if cleaned == "CCTV梨园":
+        return "CCTV-梨园"
+    if cleaned == "2024年春晚":
+        return "春晚2024"
+    if cleaned == "2025年春晚":
+        return "春晚2025"
+
     return cleaned or name
 
 
-def classify_group(name: str, orig_group: str = "") -> str:
-    upper = name.upper()
-    if upper.startswith("CCTV-") or upper.startswith("CCTV+") or upper.startswith("CGTN"):
+def classify_group(name: str, orig_group: str = "") -> str | None:
+    if name in CCTV_ALLOWED:
         return "央视频道"
-    if name in SATELLITE_SET or "卫视" in name:
+    if name in SATELLITE_SET:
         return "卫视频道"
-    if SHANXI_RE.search(name) or SHANXI_RE.search(orig_group):
+    if SHANXI_RE.search(name):
         return "山西本地"
-    if MOVIE_RE.search(name) or ("轮播" in orig_group or "影视" in orig_group or "电影" in orig_group):
+    if name in MOVIE_OFFICIAL_SET:
         return "电影与轮播"
-    if KIDS_RE.search(name) or ("少儿" in orig_group or "动漫" in orig_group):
-        return "少儿动漫"
-    if DOC_SPORTS_OPERA_RE.search(name) or ("体育" in orig_group or "纪录" in orig_group or "戏曲" in orig_group):
-        return "纪录体育戏曲"
-    if HKTW_RE.search(name) or any(k in orig_group for k in ("港", "台", "澳")):
-        return "港澳台精选"
-    return "其他精选"
+    if len(name) <= 8 and not MOVIE_NOISE_RE.search(name) and MOVIE_CAROUSEL_RE.search(name):
+        return "电影与轮播"
+    if DOC_SPORTS_OPERA_ALLOW_RE.search(name):
+        return "戏曲纪录体育"
+    if KIDS_ALLOW_RE.search(name):
+        return "少儿卡通"
+    return None
 
 
 def parse_playlist(text: str) -> list[tuple[str, str, str]]:
@@ -710,6 +754,8 @@ def main() -> None:
             if not canon or ADULT_SPAM_RE.search(canon):
                 continue
             grp = classify_group(canon, orig_group)
+            if grp is None:
+                continue
             prev_grp = canon_group.get(canon)
             if prev_grp is None or group_prio[grp] < group_prio[prev_grp]:
                 canon_group[canon] = grp
@@ -736,10 +782,8 @@ def main() -> None:
             feed_stats.append({"name": name, "url": url, "ok": True, "entries": len(entries), "note": via})
             add_entries(entries)
 
-    # 2. Build bounded probe queue prioritizing core groups
+    # 2. Build bounded probe queue strictly for the 6 curated groups
     probe_targets: dict[str, set[tuple[str, str]]] = defaultdict(set)
-    other_budget = 400
-    other_used = 0
     # Sort channels inside each group for deterministic priority
     sorted_keys = sorted(
         candidates.keys(),
@@ -756,15 +800,9 @@ def main() -> None:
         grp, canon = key
         urls = candidates[key]
         cap = MAX_CANDIDATES_PER_CH[grp]
-        if grp == "其他精选":
-            if other_used >= other_budget:
-                continue
-            slice_urls = urls[: min(cap, other_budget - other_used)]
-            other_used += len(slice_urls)
-        else:
-            # Prefer known reliable CDNs first, gmxw.7766.org last
-            ordered = sorted(urls, key=candidate_priority)
-            slice_urls = ordered[:cap]
+        # Prefer known reliable CDNs first, gmxw.7766.org last
+        ordered = sorted(urls, key=candidate_priority)
+        slice_urls = ordered[:cap]
         for u in slice_urls:
             probe_targets[u].add(key)
 
@@ -830,16 +868,15 @@ def main() -> None:
                     dedup[skey] = it
             ranked = sorted(dedup.values(), key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
 
-            if grp == "其他精选":
-                good = [x for x in ranked if x["speed_kbps"] >= 300.0]
-            else:
-                good = [x for x in ranked if x["speed_kbps"] >= 100.0]
-                if not good and is_fallback_60_eligible(canon):
-                    good = [x for x in ranked if x["speed_kbps"] >= 60.0]
+            good = [x for x in ranked if x["speed_kbps"] >= 100.0]
+            if not good and is_fallback_60_eligible(canon):
+                good = [x for x in ranked if x["speed_kbps"] >= 60.0]
 
             if not good:
                 continue
             selected = good[:max_lines]
+            if grp == "电影与轮播" and len(selected) < 2 and selected[0]["speed_kbps"] < 300.0:
+                continue
             grp_items.append(
                 {
                     "name": canon,
@@ -855,9 +892,11 @@ def main() -> None:
         elif grp == "卫视频道":
             grp_items.sort(key=lambda x: (SATELLITE_RANK.get(x["name"], 999), -x["top_score"], x["name"]))
         else:
-            grp_items.sort(key=lambda x: (-x["top_score"], x["name"]))
-            if grp == "其他精选":
-                grp_items = grp_items[:120]
+            # Prefer multi-line reliability first, then speed
+            grp_items.sort(key=lambda x: (-len(x["streams"]), -x["top_score"], x["name"]))
+            max_ch = GROUP_MAX_CHANNELS.get(grp)
+            if max_ch is not None:
+                grp_items = grp_items[:max_ch]
 
         grouped_channels[grp] = grp_items
 
@@ -870,7 +909,10 @@ def main() -> None:
             mark = "OK " if res["ok"] else "ERR"
             print(f"  [{mark}] {res['name']}: {res['latency_ms']}ms cls={res['class_count']} list={res['list_count']}")
 
-    healthy_vod = sorted([v for v in vod_results if v["ok"]], key=lambda x: x["latency_ms"])
+    healthy_vod = sorted(
+        [v for v in vod_results if v["ok"]],
+        key=lambda x: (0 if x["name"] in VOD_PRIORITY_NAMES else 1, x["latency_ms"]),
+    )
 
     # 6. Write outputs
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -896,10 +938,6 @@ def main() -> None:
     master_m3u_path = OUT_DIR / "master_live.m3u"
     master_m3u_path.write_text("\n".join(m3u_lines) + "\n", encoding="utf-8")
 
-    live_base_url = os.environ.get(
-        "LIVE_BASE_URL",
-        "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out",
-    ).rstrip("/")
     kitkat_cfg = {
         "sites": [
             {
@@ -913,15 +951,7 @@ def main() -> None:
             }
             for i, v in enumerate(healthy_vod, 1)
         ],
-        "lives": [
-            {
-                "name": f"实测精选({total_channels}台)",
-                "type": 0,
-                "url": f"{live_base_url}/master_live.m3u",
-                "playerType": 1,
-                "ua": UA,
-            }
-        ],
+        "lives": [],
         "parses": [],
         "flags": [],
         "wallpaper": "",
