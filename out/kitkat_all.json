@@ -2,24 +2,6 @@
   "sites": [
     {
       "key": "s1",
-      "name": "虎牙采集",
-      "type": 1,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filter": 1
-    },
-    {
-      "key": "s2",
-      "name": "光速采集",
-      "type": 1,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filter": 1
-    },
-    {
-      "key": "s3",
       "name": "金鹰采集",
       "type": 1,
       "api": "https://jyzyapi.com/api.php/provide/vod/",
@@ -28,10 +10,28 @@
       "filter": 1
     },
     {
-      "key": "s4",
-      "name": "大众采集",
+      "key": "s2",
+      "name": "速播采集",
       "type": 1,
-      "api": "https://cdn.dzzyapi.com/api.php/provide/vod/",
+      "api": "https://subocj.com/api.php/provide/vod/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filter": 1
+    },
+    {
+      "key": "s3",
+      "name": "光速采集",
+      "type": 1,
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filter": 1
+    },
+    {
+      "key": "s4",
+      "name": "虎牙采集",
+      "type": 1,
+      "api": "https://www.huyaapi.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
@@ -56,15 +56,6 @@
     },
     {
       "key": "s7",
-      "name": "速播采集",
-      "type": 1,
-      "api": "https://subocj.com/api.php/provide/vod/",
-      "searchable": 1,
-      "quickSearch": 1,
-      "filter": 1
-    },
-    {
-      "key": "s8",
       "name": "巨量采集",
       "type": 1,
       "api": "https://api.juliang.live/api/provide/vod/",
@@ -75,7 +66,7 @@
   ],
   "lives": [
     {
-      "name": "实测精选(433台)",
+      "name": "实测精选(413台)",
       "type": 0,
       "url": "http://192.168.31.104:8765/master_live.m3u",
       "playerType": 1,

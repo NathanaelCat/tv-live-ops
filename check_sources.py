@@ -25,10 +25,11 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent
 SOURCES_FILE = ROOT / "sources.txt"
+SEED_CORE_FILE = ROOT / "seed_core.m3u"
 OUT_DIR = ROOT / "out"
 UA = "okhttp/3.12.13"
 
-# Blacklisted fake-200 US IPs and known ultra-slow hosts
+# Blacklisted fake-200 US IPs, mislabeled streams, and known ultra-slow hosts
 BLACKLIST_HOSTS = {
     "38.75.136.137",
     "107.150.60.122",
@@ -39,10 +40,36 @@ BLACKLIST_HOSTS = {
     "173.208.212.130",
     "198.204.228.26",
     "192.151.150.154",
+    "120.237.39.10",  # mislabeled hotel IPTV (plays 御猫传 on CCTV-1)
+    "t.061899.xyz",   # redirects to static jsDelivr test clips
+    "8.138.7.223",    # off-by-one mislabeled CCTV playlist (00001=CCTV-3, 00002=CCTV-4)
     "liveplay-srs.voc.com.cn",
     "live.metshop.top",
     "www.goodiptv.club",
 }
+
+BLACKLIST_DOMAIN_SUFFIXES = (
+    "jsdelivr.net",
+    "githubusercontent.com",
+    "github.com",
+    "bdstatic.com",
+    "baidubce.com",
+    "kwimgs.com",
+)
+
+BLACKLIST_URLS: set[str] = set()
+
+PREFERRED_HOSTS = (
+    "cmsrict.com",
+    "cztv.com",
+    "hebtv.com",
+    "bestv.cn",
+    "45.192.97.170",
+    "59.172.112.202",
+    "121.57.88.206",
+    "183.129.255.66",
+    "sxmty.com",
+)
 
 SLOW_PENALTY_HOSTS = {
     "gmxw.7766.org": 0.25,
@@ -75,8 +102,8 @@ MAX_LINES_PER_GROUP = {
 }
 
 MAX_CANDIDATES_PER_CH = {
-    "央视频道": 35,
-    "卫视频道": 25,
+    "央视频道": 120,
+    "卫视频道": 60,
     "山西本地": 25,
     "电影与轮播": 12,
     "少儿动漫": 6,
@@ -196,6 +223,46 @@ def to_ascii_url(raw: str) -> str:
     return urlunsplit((sp.scheme, netloc, sp.path, sp.query, ""))
 
 
+def is_blacklisted_host(host: str) -> bool:
+    h = (host or "").lower().strip(".")
+    if not h:
+        return True
+    if h in BLACKLIST_HOSTS:
+        return True
+    return any(h == s or h.endswith("." + s) for s in BLACKLIST_DOMAIN_SUFFIXES)
+
+
+def is_blacklisted_url(url: str) -> bool:
+    if url in BLACKLIST_URLS:
+        return True
+    low = url.lower()
+    if any(k in low for k in ("cdrmld", "ldocctvwbcd", "ldncctvwbcd", "/cdrm")):
+        return True
+    try:
+        sp = urlsplit(url)
+        return is_blacklisted_host(sp.hostname or "")
+    except Exception:
+        return True
+
+
+def scheme_agnostic_key(url: str) -> tuple[str, int | None, str, str]:
+    sp = urlsplit(url)
+    host = (sp.hostname or "").lower()
+    port = sp.port
+    if (sp.scheme == "http" and port == 80) or (sp.scheme == "https" and port == 443):
+        port = None
+    return (host, port, sp.path, sp.query)
+
+
+def candidate_priority(url: str) -> int:
+    host = (urlsplit(url).hostname or "").lower()
+    if "gmxw.7766.org" in host:
+        return 2
+    if any(host == p or host.endswith("." + p) for p in PREFERRED_HOSTS):
+        return 0
+    return 1
+
+
 def normalize_stream_url(raw: str) -> str | None:
     u = raw.strip()
     if "$" in u:
@@ -209,12 +276,13 @@ def normalize_stream_url(raw: str) -> str | None:
     except Exception:
         return None
     host = (sp.hostname or "").lower()
-    if not host or host in BLACKLIST_HOSTS:
+    if not host or is_blacklisted_host(host):
         return None
     if ":" in host:  # IPv6 literal
         return None
     try:
-        return to_ascii_url(u)
+        norm = to_ascii_url(u)
+        return None if norm in BLACKLIST_URLS else norm
     except Exception:
         return None
 
@@ -427,8 +495,38 @@ def pick_first_m3u_uri(playlist_text: str, base_url: str, want_variant: bool = F
     return None
 
 
+def extract_hls_sig(pl_text: str) -> tuple[str, tuple[str, ...]]:
+    seq = ""
+    segs: list[str] = []
+    for raw in pl_text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+            seq = line.split(":", 1)[1].strip()
+        elif not line.startswith("#"):
+            segs.append(line.split("?", 1)[0])
+    return (seq, tuple(segs))
+
+
+def is_static_hls(pl_text: str, pl_url: str) -> bool:
+    upper = pl_text.upper()
+    if "#EXT-X-ENDLIST" in upper or "#EXT-X-PLAYLIST-TYPE:VOD" in upper:
+        return True
+    if "#EXT-X-KEY:" in upper and "METHOD=NONE" not in upper:
+        return True
+    if "merged_" in urlsplit(pl_url).path.lower():
+        return True
+    return False
+
+
 def probe_stream(url: str) -> dict | None:
-    """Strictly probe real media segment bytes and download speed."""
+    """Strictly probe real media segment bytes, download speed, and HLS live flags."""
+    if is_blacklisted_url(url):
+        return None
+    is_hls = False
+    playlist_url = ""
+    hls_sig: tuple[str, tuple[str, ...]] = ("", ())
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         t0 = time.monotonic()
@@ -436,14 +534,19 @@ def probe_stream(url: str) -> dict | None:
             if resp.status not in (200, 206):
                 return None
             final_url = resp.geturl() or url
+            if is_blacklisted_url(final_url):
+                return None
             first = resp.read(16384)
             if not first:
                 return None
             stripped = first.lstrip()
             if stripped.startswith(b"#EXTM3U") or b"#EXTINF:" in stripped[:2048] or b"#EXT-X-STREAM-INF" in stripped[:2048]:
+                is_hls = True
                 rest = resp.read(131072)
                 pl_text = (first + rest).decode("utf-8", errors="ignore")
                 cur_base = final_url
+                if is_static_hls(pl_text, cur_base):
+                    return None
                 if "#EXT-X-STREAM-INF" in pl_text:
                     var_url = pick_first_m3u_uri(pl_text, cur_base, want_variant=True)
                     if not var_url:
@@ -456,7 +559,15 @@ def probe_stream(url: str) -> dict | None:
                         if r2.status not in (200, 206):
                             return None
                         cur_base = r2.geturl() or var_ascii
+                        if is_blacklisted_url(cur_base):
+                            return None
                         pl_text = r2.read(131072).decode("utf-8", errors="ignore")
+                        if is_static_hls(pl_text, cur_base):
+                            return None
+                playlist_url = cur_base
+                hls_sig = extract_hls_sig(pl_text)
+                if not hls_sig[1]:
+                    return None
                 seg_url = pick_first_m3u_uri(pl_text, cur_base, want_variant=False)
                 if not seg_url:
                     return None
@@ -485,12 +596,33 @@ def probe_stream(url: str) -> dict | None:
 
         host = (urlsplit(url).hostname or "").lower()
         penalty = SLOW_PENALTY_HOSTS.get(host, 1.0)
+        http_bonus = 1.05 if url.startswith("http://") else 1.0
         return {
             "url": url,
             "bytes": len(data),
             "speed_kbps": round(speed, 1),
-            "score": round(speed * penalty, 1),
+            "score": round(speed * penalty * http_bonus, 1),
+            "is_hls": is_hls,
+            "playlist_url": playlist_url,
+            "hls_sig": hls_sig,
         }
+    except Exception:
+        return None
+
+
+def refetch_hls_sig(playlist_url: str) -> tuple[str, tuple[str, ...]] | None:
+    try:
+        req = urllib.request.Request(playlist_url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=4.0, context=SSL_CTX) as resp:
+            if resp.status not in (200, 206):
+                return None
+            final_url = resp.geturl() or playlist_url
+            if is_blacklisted_url(final_url):
+                return ("STATIC", ("BLACKLISTED",))
+            text = resp.read(131072).decode("utf-8", errors="ignore")
+            if is_static_hls(text, final_url):
+                return ("STATIC", ("ENDLIST",))
+            return extract_hls_sig(text)
     except Exception:
         return None
 
@@ -570,6 +702,29 @@ def main() -> None:
         except Exception as exc:
             return name, url, None, str(exc)[:120]
 
+    def add_entries(entries: list[tuple[str, str, str]]) -> None:
+        for raw_name, orig_group, norm_url in entries:
+            if ADULT_SPAM_RE.search(raw_name) or ADULT_SPAM_RE.search(orig_group):
+                continue
+            canon = normalize_channel_name(raw_name)
+            if not canon or ADULT_SPAM_RE.search(canon):
+                continue
+            grp = classify_group(canon, orig_group)
+            prev_grp = canon_group.get(canon)
+            if prev_grp is None or group_prio[grp] < group_prio[prev_grp]:
+                canon_group[canon] = grp
+            final_grp = canon_group[canon]
+            key = (final_grp, canon)
+            if norm_url not in seen_url_per_ch[key]:
+                seen_url_per_ch[key].add(norm_url)
+                candidates[key].append(norm_url)
+
+    # Load local verified seed_core.m3u first (still subject to strict probe + live-window check)
+    if SEED_CORE_FILE.exists():
+        seed_entries = parse_playlist(decode_bytes(SEED_CORE_FILE.read_bytes()))
+        print(f"  [SEED]      {SEED_CORE_FILE.name}: {len(seed_entries)} entries")
+        add_entries(seed_entries)
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
         for name, url, text, via in ex.map(fetch_one, live_feeds):
             if text is None:
@@ -579,21 +734,7 @@ def main() -> None:
             entries = parse_playlist(text)
             print(f"  [FEED OK]   {name}: {len(entries)} entries ({via})")
             feed_stats.append({"name": name, "url": url, "ok": True, "entries": len(entries), "note": via})
-            for raw_name, orig_group, norm_url in entries:
-                if ADULT_SPAM_RE.search(raw_name) or ADULT_SPAM_RE.search(orig_group):
-                    continue
-                canon = normalize_channel_name(raw_name)
-                if not canon or ADULT_SPAM_RE.search(canon):
-                    continue
-                grp = classify_group(canon, orig_group)
-                prev_grp = canon_group.get(canon)
-                if prev_grp is None or group_prio[grp] < group_prio[prev_grp]:
-                    canon_group[canon] = grp
-                final_grp = canon_group[canon]
-                key = (final_grp, canon)
-                if norm_url not in seen_url_per_ch[key]:
-                    seen_url_per_ch[key].add(norm_url)
-                    candidates[key].append(norm_url)
+            add_entries(entries)
 
     # 2. Build bounded probe queue prioritizing core groups
     probe_targets: dict[str, set[tuple[str, str]]] = defaultdict(set)
@@ -621,8 +762,8 @@ def main() -> None:
             slice_urls = urls[: min(cap, other_budget - other_used)]
             other_used += len(slice_urls)
         else:
-            # Prefer non-gmxw URLs first when slicing candidates
-            ordered = sorted(urls, key=lambda u: (1 if "gmxw.7766.org" in u else 0))
+            # Prefer known reliable CDNs first, gmxw.7766.org last
+            ordered = sorted(urls, key=candidate_priority)
             slice_urls = ordered[:cap]
         for u in slice_urls:
             probe_targets[u].add(key)
@@ -643,6 +784,29 @@ def main() -> None:
             if done_cnt % 250 == 0 or done_cnt == len(unique_urls):
                 print(f"  Probed {done_cnt}/{len(unique_urls)} | valid media: {len(url_results)}")
 
+    # 3b. 7-second true-live sliding-window check for 央视频道 & top 15 卫视频道
+    top_sats = set(SATELLITE_PRIORITY[:15])
+    live_check_urls: list[str] = []
+    for u, res in url_results.items():
+        if not res.get("is_hls") or not res.get("playlist_url"):
+            continue
+        if any(grp == "央视频道" or (grp == "卫视频道" and ch in top_sats) for grp, ch in probe_targets[u]):
+            live_check_urls.append(u)
+
+    frozen_rejected = 0
+    if live_check_urls:
+        print(f"\nSleeping 7s for true-live sliding-window check on {len(live_check_urls)} core HLS streams...")
+        time.sleep(7.0)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=40) as ex:
+            fut_map = {ex.submit(refetch_hls_sig, url_results[u]["playlist_url"]): u for u in live_check_urls}
+            for fut in concurrent.futures.as_completed(fut_map):
+                u = fut_map[fut]
+                sig2 = fut.result()
+                if sig2 is not None and (sig2[0] == "STATIC" or sig2 == url_results[u]["hls_sig"]):
+                    frozen_rejected += 1
+                    del url_results[u]
+        print(f"  Rejected {frozen_rejected} frozen/static/restarting HLS streams.")
+
     # 4. Assemble per-channel verified streams
     grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
     ch_passed: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -657,11 +821,13 @@ def main() -> None:
             if key[0] != grp:
                 continue
             canon = key[1]
-            # Deduplicate by normalized URL
-            dedup: dict[str, dict] = {}
+            # Scheme-agnostic deduplication (http/https on same host/port/path/query)
+            dedup: dict[tuple[str, int | None, str, str], dict] = {}
             for it in items:
-                if it["url"] not in dedup or it["score"] > dedup[it["url"]]["score"]:
-                    dedup[it["url"]] = it
+                skey = scheme_agnostic_key(it["url"])
+                prev = dedup.get(skey)
+                if prev is None or it["score"] > prev["score"]:
+                    dedup[skey] = it
             ranked = sorted(dedup.values(), key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
 
             if grp == "其他精选":
@@ -787,6 +953,7 @@ def main() -> None:
         "feeds_total": len(feed_stats),
         "probed_urls": len(unique_urls),
         "valid_media_urls": len(url_results),
+        "frozen_hls_rejected": frozen_rejected,
         "total_channels": total_channels,
         "total_streams": total_streams,
         "group_counts": group_counts,
