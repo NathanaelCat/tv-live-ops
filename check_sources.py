@@ -896,7 +896,10 @@ def main() -> None:
     master_m3u_path = OUT_DIR / "master_live.m3u"
     master_m3u_path.write_text("\n".join(m3u_lines) + "\n", encoding="utf-8")
 
-    live_base_url = os.environ.get("LIVE_BASE_URL", "http://192.168.31.104:8765").rstrip("/")
+    live_base_url = os.environ.get(
+        "LIVE_BASE_URL",
+        "https://gh-proxy.com/https://raw.githubusercontent.com/NathanaelCat/tv-live-ops/main/out",
+    ).rstrip("/")
     kitkat_cfg = {
         "sites": [
             {
