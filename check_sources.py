@@ -353,10 +353,11 @@ def load_sources(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, str
 
 
 def fetch_upstream(url: str) -> tuple[str, str]:
-    """Return (text, via) where via is 'direct' or 'gh-proxy'."""
-    attempts = [(url, "direct", 5)]
+    """Return (text, via) where via is 'direct', 'retry', or 'gh-proxy'."""
     if url.startswith("https://raw.githubusercontent.com/"):
-        attempts.append((f"https://gh-proxy.com/{url}", "gh-proxy", 8))
+        attempts = [(url, "direct", 12), (f"https://gh-proxy.com/{url}", "gh-proxy", 12)]
+    else:
+        attempts = [(url, "direct", 12), (url, "retry", 12)]
     last_err: Exception | None = None
     for target, via, timeout in attempts:
         try:
@@ -503,7 +504,7 @@ def is_valid_binary_media(chunk: bytes, media_url: str) -> bool:
     return non_ascii >= len(head) * 0.15
 
 
-def download_sample(url: str, max_bytes: int = 262144, timeout: float = 5.0) -> tuple[bytes, float]:
+def download_sample(url: str, max_bytes: int = 196608, timeout: float = 3.5) -> tuple[bytes, float]:
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     t0 = time.monotonic()
     with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
@@ -574,7 +575,7 @@ def probe_stream(url: str) -> dict | None:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         t0 = time.monotonic()
-        with urllib.request.urlopen(req, timeout=4.0, context=SSL_CTX) as resp:
+        with urllib.request.urlopen(req, timeout=2.5, context=SSL_CTX) as resp:
             if resp.status not in (200, 206):
                 return None
             final_url = resp.geturl() or url
@@ -599,7 +600,7 @@ def probe_stream(url: str) -> dict | None:
                     if not var_ascii:
                         return None
                     req2 = urllib.request.Request(var_ascii, headers={"User-Agent": UA})
-                    with urllib.request.urlopen(req2, timeout=4.0, context=SSL_CTX) as r2:
+                    with urllib.request.urlopen(req2, timeout=2.5, context=SSL_CTX) as r2:
                         if r2.status not in (200, 206):
                             return None
                         cur_base = r2.geturl() or var_ascii
@@ -618,15 +619,15 @@ def probe_stream(url: str) -> dict | None:
                 seg_ascii = normalize_stream_url(seg_url)
                 if not seg_ascii:
                     return None
-                data, elapsed = download_sample(seg_ascii, max_bytes=262144, timeout=5.0)
+                data, elapsed = download_sample(seg_ascii, max_bytes=196608, timeout=3.5)
                 if not is_valid_binary_media(data, seg_ascii):
                     return None
                 speed = (len(data) / 1024.0) / elapsed
             else:
                 buf = bytearray(first)
-                deadline = t0 + 5.0
-                while len(buf) < 262144:
-                    chunk = resp.read(min(32768, 262144 - len(buf)))
+                deadline = t0 + 3.5
+                while len(buf) < 196608:
+                    chunk = resp.read(min(32768, 196608 - len(buf)))
                     if not chunk:
                         break
                     buf.extend(chunk)
@@ -640,6 +641,9 @@ def probe_stream(url: str) -> dict | None:
 
         host = (urlsplit(url).hostname or "").lower()
         penalty = SLOW_PENALTY_HOSTS.get(host, 1.0)
+        low_url = url.lower()
+        if any(k in low_url for k in ("2160p", "4k", "uhd", "hevc", "h265")):
+            penalty *= 0.15
         http_bonus = 1.05 if url.startswith("http://") else 1.0
         return {
             "url": url,
@@ -657,7 +661,7 @@ def probe_stream(url: str) -> dict | None:
 def refetch_hls_sig(playlist_url: str) -> tuple[str, tuple[str, ...]] | None:
     try:
         req = urllib.request.Request(playlist_url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=4.0, context=SSL_CTX) as resp:
+        with urllib.request.urlopen(req, timeout=3.0, context=SSL_CTX) as resp:
             if resp.status not in (200, 206):
                 return None
             final_url = resp.geturl() or playlist_url
@@ -677,7 +681,7 @@ def probe_vod(name: str, api: str) -> dict:
     t0 = time.monotonic()
     try:
         req = urllib.request.Request(test_url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=5.0, context=SSL_CTX) as resp:
+        with urllib.request.urlopen(req, timeout=4.0, context=SSL_CTX) as resp:
             raw = resp.read(262144).decode("utf-8", errors="ignore")
             j = json.loads(raw)
             n_list = len(j.get("list", []))
@@ -782,9 +786,9 @@ def main() -> None:
             feed_stats.append({"name": name, "url": url, "ok": True, "entries": len(entries), "note": via})
             add_entries(entries)
 
-    # 2. Build bounded probe queue strictly for the 6 curated groups
+    # 2. Wave-based probing with 100 workers + per-channel early stopping
     probe_targets: dict[str, set[tuple[str, str]]] = defaultdict(set)
-    # Sort channels inside each group for deterministic priority
+    ordered_by_ch: dict[tuple[str, str], list[str]] = {}
     sorted_keys = sorted(
         candidates.keys(),
         key=lambda k: (
@@ -795,35 +799,74 @@ def main() -> None:
             k[1],
         ),
     )
-
     for key in sorted_keys:
-        grp, canon = key
-        urls = candidates[key]
+        grp, _ = key
         cap = MAX_CANDIDATES_PER_CH[grp]
-        # Prefer known reliable CDNs first, gmxw.7766.org last
-        ordered = sorted(urls, key=candidate_priority)
-        slice_urls = ordered[:cap]
-        for u in slice_urls:
-            probe_targets[u].add(key)
+        ordered_by_ch[key] = sorted(candidates[key], key=candidate_priority)[:cap]
 
-    unique_urls = list(probe_targets.keys())
-    print(f"\nCollected {len(candidates)} unique channels; probing {len(unique_urls)} unique stream URLs (40 workers)...")
-
-    # 3. Probe unique URLs concurrently
     url_results: dict[str, dict] = {}
-    done_cnt = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=40) as ex:
-        fut_map = {ex.submit(probe_stream, u): u for u in unique_urls}
-        for fut in concurrent.futures.as_completed(fut_map):
-            done_cnt += 1
-            res = fut.result()
-            if res is not None:
-                url_results[res["url"]] = res
-            if done_cnt % 250 == 0 or done_cnt == len(unique_urls):
-                print(f"  Probed {done_cnt}/{len(unique_urls)} | valid media: {len(url_results)}")
+    probed_urls: set[str] = set()
+    top_sats = set(SATELLITE_PRIORITY[:15])
+
+    def count_fast_valid(key: tuple[str, str], min_speed: float) -> int:
+        seen_skeys: set[tuple[str, int | None, str, str]] = set()
+        for u in ordered_by_ch[key]:
+            res = url_results.get(u)
+            if res is not None and res["speed_kbps"] >= min_speed:
+                seen_skeys.add(scheme_agnostic_key(u))
+        return len(seen_skeys)
+
+    def run_wave(wave_name: str, wave_jobs: list[tuple[tuple[str, str], str]]) -> None:
+        batch: list[str] = []
+        batch_set: set[str] = set()
+        for key, u in wave_jobs:
+            probe_targets[u].add(key)
+            if u not in probed_urls and u not in batch_set:
+                batch_set.add(u)
+                batch.append(u)
+        if not batch:
+            print(f"  [{wave_name}] 0 new URLs to probe.")
+            return
+        probed_urls.update(batch)
+        t_w = time.monotonic()
+        hits = 0
+        with concurrent.futures.ThreadPoolExecutor(max_workers=100) as ex:
+            for res in ex.map(probe_stream, batch):
+                if res is not None:
+                    url_results[res["url"]] = res
+                    hits += 1
+        print(f"  [{wave_name}] probed {len(batch)} URLs in {time.monotonic() - t_w:.1f}s | hits={hits} | total_valid={len(url_results)}")
+
+    print(f"\nCollected {len(candidates)} curated channels; running 100-worker wave probing with early stopping...")
+
+    # Wave 1: first 12 priority-ordered URLs per channel
+    wave1 = [(key, u) for key in sorted_keys for u in ordered_by_ch[key][:12]]
+    run_wave("Wave 1", wave1)
+
+    # Wave 2: next 20 URLs ONLY for channels not yet satisfied
+    wave2: list[tuple[tuple[str, str], str]] = []
+    for key in sorted_keys:
+        grp, _ = key
+        max_lines = MAX_LINES_PER_GROUP[grp]
+        target_fast = max(max_lines + 2, 7) if max_lines >= 5 else 5
+        if count_fast_valid(key, 250.0) < target_fast:
+            for u in ordered_by_ch[key][12:32]:
+                wave2.append((key, u))
+    run_wave("Wave 2", wave2)
+
+    # Wave 3: next 40 URLs ONLY for core channels still having < 5 valid streams
+    wave3: list[tuple[tuple[str, str], str]] = []
+    for key in sorted_keys:
+        grp, ch = key
+        is_core = grp == "央视频道" or grp == "山西本地" or (grp == "卫视频道" and ch in top_sats)
+        if is_core and count_fast_valid(key, 100.0) < 5:
+            for u in ordered_by_ch[key][32:72]:
+                wave3.append((key, u))
+    run_wave("Wave 3", wave3)
+
+    unique_urls = list(probed_urls)
 
     # 3b. 7-second true-live sliding-window check for 央视频道 & top 15 卫视频道
-    top_sats = set(SATELLITE_PRIORITY[:15])
     live_check_urls: list[str] = []
     for u, res in url_results.items():
         if not res.get("is_hls") or not res.get("playlist_url"):
@@ -833,9 +876,12 @@ def main() -> None:
 
     frozen_rejected = 0
     if live_check_urls:
-        print(f"\nSleeping 7s for true-live sliding-window check on {len(live_check_urls)} core HLS streams...")
-        time.sleep(7.0)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=40) as ex:
+        print(f"\nSleeping 7s for true-live sliding-window check on {len(live_check_urls)} core HLS streams (VOD probed in parallel)...")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=9) as vod_ex:
+            vod_futs = [vod_ex.submit(probe_vod, item[0], item[1]) for item in vod_feeds]
+            time.sleep(7.0)
+            vod_results = [f.result() for f in vod_futs]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=80) as ex:
             fut_map = {ex.submit(refetch_hls_sig, url_results[u]["playlist_url"]): u for u in live_check_urls}
             for fut in concurrent.futures.as_completed(fut_map):
                 u = fut_map[fut]
@@ -844,6 +890,10 @@ def main() -> None:
                     frozen_rejected += 1
                     del url_results[u]
         print(f"  Rejected {frozen_rejected} frozen/static/restarting HLS streams.")
+    else:
+        vod_results = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
+            vod_results = list(ex.map(lambda item: probe_vod(item[0], item[1]), vod_feeds))
 
     # 4. Assemble per-channel verified streams
     grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
@@ -900,14 +950,11 @@ def main() -> None:
 
         grouped_channels[grp] = grp_items
 
-    # 5. Probe VOD JSON-API feeds
-    print(f"\nProbing {len(vod_feeds)} Type 1 VOD JSON-API feeds...")
-    vod_results: list[dict] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
-        for res in ex.map(lambda item: probe_vod(item[0], item[1]), vod_feeds):
-            vod_results.append(res)
-            mark = "OK " if res["ok"] else "ERR"
-            print(f"  [{mark}] {res['name']}: {res['latency_ms']}ms cls={res['class_count']} list={res['list_count']}")
+    # 5. Print VOD JSON-API results (already probed concurrently during the 7s live-window sleep)
+    print(f"\nVOD JSON-API probe results ({len(vod_results)} feeds):")
+    for res in vod_results:
+        mark = "OK " if res["ok"] else "ERR"
+        print(f"  [{mark}] {res['name']}: {res['latency_ms']}ms cls={res['class_count']} list={res['list_count']}")
 
     healthy_vod = sorted(
         [v for v in vod_results if v["ok"]],
