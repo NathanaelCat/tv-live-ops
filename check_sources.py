@@ -1,0 +1,812 @@
+#!/usr/bin/env python3
+"""
+Fetch public IPTV + Type 1 JSON VOD sources from sources.txt,
+strictly probe real media segments (TS/FLV/HLS >= 64 KB & speed threshold),
+rank and deduplicate multi-line backups, and emit:
+  - out/master_live.m3u
+  - out/kitkat_all.json
+  - out/status.json
+
+Standard-library only (Python 3.10+). Works on Windows and GitHub Actions.
+"""
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import os
+import re
+import ssl
+import time
+import urllib.request
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit, urlunsplit
+
+ROOT = Path(__file__).resolve().parent
+SOURCES_FILE = ROOT / "sources.txt"
+OUT_DIR = ROOT / "out"
+UA = "okhttp/3.12.13"
+
+# Blacklisted fake-200 US IPs and known ultra-slow hosts
+BLACKLIST_HOSTS = {
+    "38.75.136.137",
+    "107.150.60.122",
+    "74.91.26.218",
+    "63.141.230.178",
+    "204.12.221.218",
+    "69.30.245.50",
+    "173.208.212.130",
+    "198.204.228.26",
+    "192.151.150.154",
+    "liveplay-srs.voc.com.cn",
+    "live.metshop.top",
+    "www.goodiptv.club",
+}
+
+SLOW_PENALTY_HOSTS = {
+    "gmxw.7766.org": 0.25,
+}
+
+ADULT_SPAM_RE = re.compile(
+    r"(成人|福利|色情|18\+|(?<![A-Za-z])AV(?![A-Za-z])|嫩模|赌|葡京|澳门威尼斯|私密|诱惑|激情)"
+)
+
+GROUP_ORDER = [
+    "央视频道",
+    "卫视频道",
+    "山西本地",
+    "电影与轮播",
+    "少儿动漫",
+    "纪录体育戏曲",
+    "港澳台精选",
+    "其他精选",
+]
+
+MAX_LINES_PER_GROUP = {
+    "央视频道": 5,
+    "卫视频道": 5,
+    "山西本地": 5,
+    "电影与轮播": 3,
+    "少儿动漫": 3,
+    "纪录体育戏曲": 3,
+    "港澳台精选": 2,
+    "其他精选": 2,
+}
+
+MAX_CANDIDATES_PER_CH = {
+    "央视频道": 35,
+    "卫视频道": 25,
+    "山西本地": 25,
+    "电影与轮播": 12,
+    "少儿动漫": 6,
+    "纪录体育戏曲": 6,
+    "港澳台精选": 6,
+    "其他精选": 4,
+}
+
+SATELLITE_PRIORITY = [
+    "山西卫视",
+    "湖南卫视",
+    "浙江卫视",
+    "东方卫视",
+    "江苏卫视",
+    "北京卫视",
+    "河北卫视",
+    "广东卫视",
+    "深圳卫视",
+    "山东卫视",
+    "河南卫视",
+    "安徽卫视",
+    "四川卫视",
+    "湖北卫视",
+    "黑龙江卫视",
+    "辽宁卫视",
+    "吉林卫视",
+    "重庆卫视",
+    "天津卫视",
+    "东南卫视",
+    "江西卫视",
+    "云南卫视",
+    "贵州卫视",
+    "广西卫视",
+    "陕西卫视",
+    "甘肃卫视",
+    "宁夏卫视",
+    "青海卫视",
+    "新疆卫视",
+    "西藏卫视",
+    "内蒙古卫视",
+    "海南卫视",
+    "兵团卫视",
+    "三沙卫视",
+]
+SATELLITE_SET = set(SATELLITE_PRIORITY)
+SATELLITE_RANK = {name: i for i, name in enumerate(SATELLITE_PRIORITY)}
+
+SHANXI_RE = re.compile(
+    r"(山西|太原|大同|阳泉|长治|晋城|朔州|晋中|运城|忻州|临汾|吕梁|"
+    r"汾西|万荣|平遥|孝义|介休|侯马|河津|永济|原平|古交|潞城|高平|霍州|清徐)"
+)
+MOVIE_RE = re.compile(
+    r"(CHC|电影|影院|影视|剧场|轮播|功夫|动作|喜剧|科幻|周星驰|成龙|林正英|"
+    r"刘德华|香港电影|港片|经典|电视剧|春晚|小品|相声|大片|热播)"
+)
+KIDS_RE = re.compile(r"(少儿|卡通|动画|动漫|金鹰|炫动|卡酷|嘉佳|优漫|哈哈|熊出没|小猪佩奇|猫和老鼠|宝宝)")
+DOC_SPORTS_OPERA_RE = re.compile(
+    r"(纪录|纪实|探索|地理|发现|体育|足球|篮球|高尔夫|网球|台球|赛车|搏击|戏曲|梨园|京剧|豫剧|评剧|晋剧|越剧|黄梅)"
+)
+HKTW_RE = re.compile(
+    r"(翡翠|明珠|本港|凤凰|TVB|港台|香港|澳门|台湾|澳视|莲花|东森|中天|民视|纬来|三立|公视|华视|台视|中视|八大|星空|美亚|星卫|HOY|ViuTV|RTHK|Now)"
+)
+
+CN_NUM_MAP = {
+    "一": "1",
+    "二": "2",
+    "三": "3",
+    "四": "4",
+    "五": "5",
+    "六": "6",
+    "七": "7",
+    "八": "8",
+    "九": "9",
+    "十": "10",
+    "十一": "11",
+    "十二": "12",
+    "十三": "13",
+    "十四": "14",
+    "十五": "15",
+    "十六": "16",
+    "十七": "17",
+}
+
+CCTV_RE = re.compile(r"CCTV[-_ ]*(5\+|4K|8K|1[0-7]|[1-9])(?!\d)", re.IGNORECASE)
+CCTV_CN_RE = re.compile(
+    r"(?:中央|央视)\s*(十七|十六|十五|十四|十三|十二|十一|十|一|二|三|四|五|六|七|八|九)\s*(?:台|套|频道)?"
+)
+NOISE_SUFFIX_RE = re.compile(
+    r"(?:\s*[\(\[（【][^)\]）】]*[\)\]）】]|\s*(?:超高清|高清|超清|标清|蓝光|流畅|测试|备用|主线|副线|HD|FHD|UHD|1080P|720P|4K|8K|HEVC|H\.?265|H\.?264|综合|频道|IPv4|IPv6|IPV4|IPV6|移动|联通|电信))+$",
+    re.IGNORECASE,
+)
+
+
+def make_ssl_ctx() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+SSL_CTX = make_ssl_ctx()
+
+
+def to_ascii_url(raw: str) -> str:
+    sp = urlsplit(raw.strip())
+    host = sp.hostname or ""
+    try:
+        host_ascii = host.encode("idna").decode("ascii")
+    except Exception:
+        host_ascii = host
+    if ":" in host_ascii and not host_ascii.startswith("["):
+        host_ascii = f"[{host_ascii}]"
+    netloc = host_ascii
+    if sp.port is not None:
+        if not ((sp.scheme == "http" and sp.port == 80) or (sp.scheme == "https" and sp.port == 443)):
+            netloc = f"{host_ascii}:{sp.port}"
+    return urlunsplit((sp.scheme, netloc, sp.path, sp.query, ""))
+
+
+def normalize_stream_url(raw: str) -> str | None:
+    u = raw.strip()
+    if "$" in u:
+        u = u.split("$", 1)[0].strip()
+    if not (u.startswith("http://") or u.startswith("https://")):
+        return None
+    if u.startswith("http://[") or u.startswith("https://["):
+        return None
+    try:
+        sp = urlsplit(u)
+    except Exception:
+        return None
+    host = (sp.hostname or "").lower()
+    if not host or host in BLACKLIST_HOSTS:
+        return None
+    if ":" in host:  # IPv6 literal
+        return None
+    try:
+        return to_ascii_url(u)
+    except Exception:
+        return None
+
+
+def decode_bytes(data: bytes) -> str:
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("gb18030", errors="ignore")
+
+
+def load_sources(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    lives: list[tuple[str, str]] = []
+    vods: list[tuple[str, str]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("|", 2)
+        if len(parts) != 3:
+            continue
+        kind, name, url = parts[0].strip().lower(), parts[1].strip(), parts[2].strip()
+        if kind == "live":
+            lives.append((name, url))
+        elif kind == "vod":
+            vods.append((name, url))
+    return lives, vods
+
+
+def fetch_upstream(url: str) -> tuple[str, str]:
+    """Return (text, via) where via is 'direct' or 'gh-proxy'."""
+    attempts = [(url, "direct", 5)]
+    if url.startswith("https://raw.githubusercontent.com/"):
+        attempts.append((f"https://gh-proxy.com/{url}", "gh-proxy", 8))
+    last_err: Exception | None = None
+    for target, via, timeout in attempts:
+        try:
+            req = urllib.request.Request(target, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
+                if resp.status == 200:
+                    data = resp.read(8 * 1024 * 1024)
+                    text = decode_bytes(data)
+                    if text.strip():
+                        return text, via
+        except Exception as exc:
+            last_err = exc
+    raise RuntimeError(str(last_err) if last_err else "empty response")
+
+
+def normalize_channel_name(raw_name: str) -> str:
+    name = re.sub(r"\s+", " ", raw_name).strip()
+    name = name.replace("＋", "+")
+    # Strip trailing quality/tag suffixes before matching
+    cleaned = name
+    for _ in range(3):
+        nxt = NOISE_SUFFIX_RE.sub("", cleaned).strip(" -_｜|")
+        if nxt == cleaned or not nxt:
+            break
+        cleaned = nxt
+
+    m_cctv = CCTV_RE.search(name)
+    if m_cctv:
+        code = m_cctv.group(1).upper()
+        # Keep special sub-names like CCTV+ 1 untouched if regex wouldn't match (CCTV+ has no digit directly after CCTV)
+        return f"CCTV-{code}"
+
+    m_cn = CCTV_CN_RE.search(name)
+    if m_cn:
+        return f"CCTV-{CN_NUM_MAP[m_cn.group(1)]}"
+
+    if "卫视" in cleaned:
+        for sat in SATELLITE_PRIORITY:
+            if sat in name or sat in cleaned:
+                return sat
+        # Keep compact satellite name
+        m_sat = re.search(r"([\u4e00-\u9fa5A-Za-z]{2,5}卫视)", cleaned)
+        if m_sat:
+            return m_sat.group(1)
+
+    return cleaned or name
+
+
+def classify_group(name: str, orig_group: str = "") -> str:
+    upper = name.upper()
+    if upper.startswith("CCTV-") or upper.startswith("CCTV+") or upper.startswith("CGTN"):
+        return "央视频道"
+    if name in SATELLITE_SET or "卫视" in name:
+        return "卫视频道"
+    if SHANXI_RE.search(name) or SHANXI_RE.search(orig_group):
+        return "山西本地"
+    if MOVIE_RE.search(name) or ("轮播" in orig_group or "影视" in orig_group or "电影" in orig_group):
+        return "电影与轮播"
+    if KIDS_RE.search(name) or ("少儿" in orig_group or "动漫" in orig_group):
+        return "少儿动漫"
+    if DOC_SPORTS_OPERA_RE.search(name) or ("体育" in orig_group or "纪录" in orig_group or "戏曲" in orig_group):
+        return "纪录体育戏曲"
+    if HKTW_RE.search(name) or any(k in orig_group for k in ("港", "台", "澳")):
+        return "港澳台精选"
+    return "其他精选"
+
+
+def parse_playlist(text: str) -> list[tuple[str, str, str]]:
+    """Return list of (raw_name, orig_group, normalized_url)."""
+    entries: list[tuple[str, str, str]] = []
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    is_m3u = "#EXTINF:" in text or "#EXTM3U" in text
+    if is_m3u:
+        cur_name = ""
+        cur_group = ""
+        for raw_line in text.split("\n"):
+            line = raw_line.strip()
+            if not line:
+                continue
+            if line.startswith("#EXTINF:"):
+                mg = re.search(r'group-title="([^"]*)"', line)
+                cur_group = mg.group(1).strip() if mg else ""
+                if "," in line:
+                    cur_name = line.rsplit(",", 1)[-1].strip()
+                else:
+                    mt = re.search(r'tvg-name="([^"]*)"', line)
+                    cur_name = mt.group(1).strip() if mt else ""
+            elif not line.startswith("#") and cur_name:
+                u = normalize_stream_url(line)
+                if u:
+                    entries.append((cur_name, cur_group, u))
+                cur_name = ""
+                cur_group = ""
+    else:
+        cur_group = ""
+        for raw_line in text.split("\n"):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if "#genre#" in line:
+                cur_group = line.split(",", 1)[0].strip()
+                continue
+            if "," not in line:
+                continue
+            name, rest = line.split(",", 1)
+            name = name.strip()
+            if not name:
+                continue
+            for part in rest.split("#"):
+                u = normalize_stream_url(part)
+                if u:
+                    entries.append((name, cur_group, u))
+    return entries
+
+
+def looks_like_text_error(chunk: bytes) -> bool:
+    head = chunk[:96].lstrip().lower()
+    return head.startswith((b"<html", b"<!doc", b"<?xml", b"{", b"[", b"error", b"not found", b"forbidden"))
+
+
+def is_valid_binary_media(chunk: bytes, media_url: str) -> bool:
+    if len(chunk) < 65536:
+        return False
+    if looks_like_text_error(chunk):
+        return False
+    if chunk[:3] == b"FLV":
+        return True
+    # MPEG-TS sync byte 0x47 every 188 bytes (allow offset anywhere in first 512 bytes)
+    head = chunk[:1024]
+    if b"\x47" in head[:188]:
+        for off in range(min(188, len(head) - 376)):
+            if head[off] == 0x47 and head[off + 188] == 0x47 and head[off + 376] == 0x47:
+                return True
+    # If .ts extension wasn't sync-verified, still accept clearly binary payloads
+    if media_url.lower().split("?", 1)[0].endswith(".mp4"):
+        return b"ftyp" in head[:64] or b"moof" in head[:64]
+    non_ascii = sum(1 for b in head if b >= 128 or b < 9)
+    return non_ascii >= len(head) * 0.15
+
+
+def download_sample(url: str, max_bytes: int = 262144, timeout: float = 5.0) -> tuple[bytes, float]:
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    t0 = time.monotonic()
+    with urllib.request.urlopen(req, timeout=timeout, context=SSL_CTX) as resp:
+        if resp.status not in (200, 206):
+            raise RuntimeError(f"HTTP {resp.status}")
+        buf = bytearray()
+        deadline = t0 + timeout
+        while len(buf) < max_bytes:
+            rem = max_bytes - len(buf)
+            chunk = resp.read(min(32768, rem))
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if time.monotonic() > deadline and len(buf) >= 65536:
+                break
+        elapsed = max(time.monotonic() - t0, 0.01)
+        return bytes(buf), elapsed
+
+
+def pick_first_m3u_uri(playlist_text: str, base_url: str, want_variant: bool = False) -> str | None:
+    lines = [l.strip() for l in playlist_text.splitlines() if l.strip()]
+    if want_variant:
+        take_next = False
+        for l in lines:
+            if l.startswith("#EXT-X-STREAM-INF"):
+                take_next = True
+                continue
+            if take_next and not l.startswith("#"):
+                return urljoin(base_url, l)
+    for l in lines:
+        if not l.startswith("#"):
+            return urljoin(base_url, l)
+    return None
+
+
+def probe_stream(url: str) -> dict | None:
+    """Strictly probe real media segment bytes and download speed."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        t0 = time.monotonic()
+        with urllib.request.urlopen(req, timeout=4.0, context=SSL_CTX) as resp:
+            if resp.status not in (200, 206):
+                return None
+            final_url = resp.geturl() or url
+            first = resp.read(16384)
+            if not first:
+                return None
+            stripped = first.lstrip()
+            if stripped.startswith(b"#EXTM3U") or b"#EXTINF:" in stripped[:2048] or b"#EXT-X-STREAM-INF" in stripped[:2048]:
+                rest = resp.read(131072)
+                pl_text = (first + rest).decode("utf-8", errors="ignore")
+                cur_base = final_url
+                if "#EXT-X-STREAM-INF" in pl_text:
+                    var_url = pick_first_m3u_uri(pl_text, cur_base, want_variant=True)
+                    if not var_url:
+                        return None
+                    var_ascii = normalize_stream_url(var_url)
+                    if not var_ascii:
+                        return None
+                    req2 = urllib.request.Request(var_ascii, headers={"User-Agent": UA})
+                    with urllib.request.urlopen(req2, timeout=4.0, context=SSL_CTX) as r2:
+                        if r2.status not in (200, 206):
+                            return None
+                        cur_base = r2.geturl() or var_ascii
+                        pl_text = r2.read(131072).decode("utf-8", errors="ignore")
+                seg_url = pick_first_m3u_uri(pl_text, cur_base, want_variant=False)
+                if not seg_url:
+                    return None
+                seg_ascii = normalize_stream_url(seg_url)
+                if not seg_ascii:
+                    return None
+                data, elapsed = download_sample(seg_ascii, max_bytes=262144, timeout=5.0)
+                if not is_valid_binary_media(data, seg_ascii):
+                    return None
+                speed = (len(data) / 1024.0) / elapsed
+            else:
+                buf = bytearray(first)
+                deadline = t0 + 5.0
+                while len(buf) < 262144:
+                    chunk = resp.read(min(32768, 262144 - len(buf)))
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    if time.monotonic() > deadline and len(buf) >= 65536:
+                        break
+                elapsed = max(time.monotonic() - t0, 0.01)
+                data = bytes(buf)
+                if not is_valid_binary_media(data, final_url):
+                    return None
+                speed = (len(data) / 1024.0) / elapsed
+
+        host = (urlsplit(url).hostname or "").lower()
+        penalty = SLOW_PENALTY_HOSTS.get(host, 1.0)
+        return {
+            "url": url,
+            "bytes": len(data),
+            "speed_kbps": round(speed, 1),
+            "score": round(speed * penalty, 1),
+        }
+    except Exception:
+        return None
+
+
+def probe_vod(name: str, api: str) -> dict:
+    base = api.rstrip("/")
+    test_url = base + ("&" if "?" in base else "?") + "ac=list"
+    t0 = time.monotonic()
+    try:
+        req = urllib.request.Request(test_url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=5.0, context=SSL_CTX) as resp:
+            raw = resp.read(262144).decode("utf-8", errors="ignore")
+            j = json.loads(raw)
+            n_list = len(j.get("list", []))
+            n_cls = len(j.get("class", []))
+            ms = int((time.monotonic() - t0) * 1000)
+            ok = resp.status == 200 and n_list > 0
+            return {
+                "name": name,
+                "api": api,
+                "ok": ok,
+                "latency_ms": ms,
+                "class_count": n_cls,
+                "list_count": n_list,
+            }
+    except Exception as exc:
+        ms = int((time.monotonic() - t0) * 1000)
+        return {
+            "name": name,
+            "api": api,
+            "ok": False,
+            "latency_ms": ms,
+            "class_count": 0,
+            "list_count": 0,
+            "error": str(exc)[:120],
+        }
+
+
+def cctv_sort_key(name: str) -> tuple[int, int, str]:
+    m = re.fullmatch(r"CCTV-(\d+)(\+?)", name)
+    if m:
+        return (0, int(m.group(1)) * 2 + (1 if m.group(2) else 0), name)
+    if name == "CCTV-4K":
+        return (1, 0, name)
+    if name == "CCTV-8K":
+        return (1, 1, name)
+    if name.startswith("CGTN"):
+        return (2, 0, name)
+    return (3, 0, name)
+
+
+def is_fallback_60_eligible(name: str) -> bool:
+    if re.fullmatch(r"CCTV-(?:[1-9]|1[0-7]|5\+|4K)", name):
+        return True
+    return name in {"山西卫视", "湖南卫视"}
+
+
+def main() -> None:
+    t_start = time.monotonic()
+    live_feeds, vod_feeds = load_sources(SOURCES_FILE)
+    print(f"Loaded {len(live_feeds)} live feeds, {len(vod_feeds)} VOD feeds from {SOURCES_FILE.name}")
+
+    # 1. Fetch & parse all live upstream playlists
+    feed_stats: list[dict] = []
+    # channel_candidates[(group, canon_name)] -> list of unique URLs (preserving order)
+    candidates: dict[tuple[str, str], list[str]] = defaultdict(list)
+    seen_url_per_ch: dict[tuple[str, str], set[str]] = defaultdict(set)
+    # Track canonical name -> best group so one channel doesn't split across groups
+    canon_group: dict[str, str] = {}
+    group_prio = {g: i for i, g in enumerate(GROUP_ORDER)}
+
+    def fetch_one(item: tuple[str, str]) -> tuple[str, str, str | None, str]:
+        name, url = item
+        try:
+            text, via = fetch_upstream(url)
+            return name, url, text, via
+        except Exception as exc:
+            return name, url, None, str(exc)[:120]
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+        for name, url, text, via in ex.map(fetch_one, live_feeds):
+            if text is None:
+                print(f"  [FEED FAIL] {name}: {via}")
+                feed_stats.append({"name": name, "url": url, "ok": False, "entries": 0, "note": via})
+                continue
+            entries = parse_playlist(text)
+            print(f"  [FEED OK]   {name}: {len(entries)} entries ({via})")
+            feed_stats.append({"name": name, "url": url, "ok": True, "entries": len(entries), "note": via})
+            for raw_name, orig_group, norm_url in entries:
+                if ADULT_SPAM_RE.search(raw_name) or ADULT_SPAM_RE.search(orig_group):
+                    continue
+                canon = normalize_channel_name(raw_name)
+                if not canon or ADULT_SPAM_RE.search(canon):
+                    continue
+                grp = classify_group(canon, orig_group)
+                prev_grp = canon_group.get(canon)
+                if prev_grp is None or group_prio[grp] < group_prio[prev_grp]:
+                    canon_group[canon] = grp
+                final_grp = canon_group[canon]
+                key = (final_grp, canon)
+                if norm_url not in seen_url_per_ch[key]:
+                    seen_url_per_ch[key].add(norm_url)
+                    candidates[key].append(norm_url)
+
+    # 2. Build bounded probe queue prioritizing core groups
+    probe_targets: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    other_budget = 400
+    other_used = 0
+    # Sort channels inside each group for deterministic priority
+    sorted_keys = sorted(
+        candidates.keys(),
+        key=lambda k: (
+            group_prio[k[0]],
+            cctv_sort_key(k[1]) if k[0] == "央视频道" else (0, 0, ""),
+            SATELLITE_RANK.get(k[1], 999) if k[0] == "卫视频道" else 0,
+            -len(candidates[k]),
+            k[1],
+        ),
+    )
+
+    for key in sorted_keys:
+        grp, canon = key
+        urls = candidates[key]
+        cap = MAX_CANDIDATES_PER_CH[grp]
+        if grp == "其他精选":
+            if other_used >= other_budget:
+                continue
+            slice_urls = urls[: min(cap, other_budget - other_used)]
+            other_used += len(slice_urls)
+        else:
+            # Prefer non-gmxw URLs first when slicing candidates
+            ordered = sorted(urls, key=lambda u: (1 if "gmxw.7766.org" in u else 0))
+            slice_urls = ordered[:cap]
+        for u in slice_urls:
+            probe_targets[u].add(key)
+
+    unique_urls = list(probe_targets.keys())
+    print(f"\nCollected {len(candidates)} unique channels; probing {len(unique_urls)} unique stream URLs (40 workers)...")
+
+    # 3. Probe unique URLs concurrently
+    url_results: dict[str, dict] = {}
+    done_cnt = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=40) as ex:
+        fut_map = {ex.submit(probe_stream, u): u for u in unique_urls}
+        for fut in concurrent.futures.as_completed(fut_map):
+            done_cnt += 1
+            res = fut.result()
+            if res is not None:
+                url_results[res["url"]] = res
+            if done_cnt % 250 == 0 or done_cnt == len(unique_urls):
+                print(f"  Probed {done_cnt}/{len(unique_urls)} | valid media: {len(url_results)}")
+
+    # 4. Assemble per-channel verified streams
+    grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
+    ch_passed: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for u, res in url_results.items():
+        for key in probe_targets[u]:
+            ch_passed[key].append(res)
+
+    for grp in GROUP_ORDER:
+        grp_items: list[dict] = []
+        max_lines = MAX_LINES_PER_GROUP[grp]
+        for key, items in ch_passed.items():
+            if key[0] != grp:
+                continue
+            canon = key[1]
+            # Deduplicate by normalized URL
+            dedup: dict[str, dict] = {}
+            for it in items:
+                if it["url"] not in dedup or it["score"] > dedup[it["url"]]["score"]:
+                    dedup[it["url"]] = it
+            ranked = sorted(dedup.values(), key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
+
+            if grp == "其他精选":
+                good = [x for x in ranked if x["speed_kbps"] >= 300.0]
+            else:
+                good = [x for x in ranked if x["speed_kbps"] >= 100.0]
+                if not good and is_fallback_60_eligible(canon):
+                    good = [x for x in ranked if x["speed_kbps"] >= 60.0]
+
+            if not good:
+                continue
+            selected = good[:max_lines]
+            grp_items.append(
+                {
+                    "name": canon,
+                    "group": grp,
+                    "streams": selected,
+                    "top_speed": selected[0]["speed_kbps"],
+                    "top_score": selected[0]["score"],
+                }
+            )
+
+        if grp == "央视频道":
+            grp_items.sort(key=lambda x: cctv_sort_key(x["name"]))
+        elif grp == "卫视频道":
+            grp_items.sort(key=lambda x: (SATELLITE_RANK.get(x["name"], 999), -x["top_score"], x["name"]))
+        else:
+            grp_items.sort(key=lambda x: (-x["top_score"], x["name"]))
+            if grp == "其他精选":
+                grp_items = grp_items[:120]
+
+        grouped_channels[grp] = grp_items
+
+    # 5. Probe VOD JSON-API feeds
+    print(f"\nProbing {len(vod_feeds)} Type 1 VOD JSON-API feeds...")
+    vod_results: list[dict] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
+        for res in ex.map(lambda item: probe_vod(item[0], item[1]), vod_feeds):
+            vod_results.append(res)
+            mark = "OK " if res["ok"] else "ERR"
+            print(f"  [{mark}] {res['name']}: {res['latency_ms']}ms cls={res['class_count']} list={res['list_count']}")
+
+    healthy_vod = sorted([v for v in vod_results if v["ok"]], key=lambda x: x["latency_ms"])
+
+    # 6. Write outputs
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    cst = timezone(timedelta(hours=8))
+    now_str = datetime.now(cst).strftime("%Y-%m-%d %H:%M:%S CST")
+
+    m3u_lines = ["#EXTM3U"]
+    total_channels = 0
+    total_streams = 0
+    group_counts: dict[str, int] = {}
+    channel_lookup: dict[str, dict] = {}
+    for grp in GROUP_ORDER:
+        items = grouped_channels[grp]
+        group_counts[grp] = len(items)
+        for ch in items:
+            total_channels += 1
+            channel_lookup[ch["name"]] = ch
+            for st in ch["streams"]:
+                total_streams += 1
+                m3u_lines.append(f'#EXTINF:-1 tvg-name="{ch["name"]}" group-title="{grp}",{ch["name"]}')
+                m3u_lines.append(st["url"])
+
+    master_m3u_path = OUT_DIR / "master_live.m3u"
+    master_m3u_path.write_text("\n".join(m3u_lines) + "\n", encoding="utf-8")
+
+    live_base_url = os.environ.get("LIVE_BASE_URL", "http://192.168.31.104:8765").rstrip("/")
+    kitkat_cfg = {
+        "sites": [
+            {
+                "key": f"s{i}",
+                "name": v["name"],
+                "type": 1,
+                "api": v["api"],
+                "searchable": 1,
+                "quickSearch": 1,
+                "filter": 1,
+            }
+            for i, v in enumerate(healthy_vod, 1)
+        ],
+        "lives": [
+            {
+                "name": f"实测精选({total_channels}台)",
+                "type": 0,
+                "url": f"{live_base_url}/master_live.m3u",
+                "playerType": 1,
+                "ua": UA,
+            }
+        ],
+        "parses": [],
+        "flags": [],
+        "wallpaper": "",
+        "logo": "",
+        "spider": "",
+    }
+    (OUT_DIR / "kitkat_all.json").write_text(
+        json.dumps(kitkat_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    key_names = [f"CCTV-{i}" for i in range(1, 18)] + [
+        "CCTV-5+",
+        "CCTV-4K",
+        "山西卫视",
+        "湖南卫视",
+        "浙江卫视",
+        "东方卫视",
+        "河北卫视",
+    ]
+    key_summary = {
+        k: {
+            "lines": len(channel_lookup[k]["streams"]) if k in channel_lookup else 0,
+            "top_speed_kbps": channel_lookup[k]["top_speed"] if k in channel_lookup else 0.0,
+            "top_url": channel_lookup[k]["streams"][0]["url"] if k in channel_lookup else "",
+        }
+        for k in key_names
+    }
+    status = {
+        "updated_at": now_str,
+        "elapsed_sec": round(time.monotonic() - t_start, 1),
+        "feeds_ok": sum(1 for f in feed_stats if f["ok"]),
+        "feeds_total": len(feed_stats),
+        "probed_urls": len(unique_urls),
+        "valid_media_urls": len(url_results),
+        "total_channels": total_channels,
+        "total_streams": total_streams,
+        "group_counts": group_counts,
+        "key_channels": key_summary,
+        "vod_ok": len(healthy_vod),
+        "vod_total": len(vod_results),
+        "vod_results": vod_results,
+        "feeds": feed_stats,
+    }
+    (OUT_DIR / "status.json").write_text(
+        json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    print(f"\n=== DONE in {status['elapsed_sec']}s | {total_channels} channels / {total_streams} streams | VOD {len(healthy_vod)}/{len(vod_results)} ===")
+    print("Groups:", group_counts)
+    for k in ["CCTV-1", "CCTV-2", "CCTV-3", "CCTV-4", "CCTV-5", "CCTV-5+", "CCTV-6", "CCTV-8", "CCTV-13", "CCTV-4K", "山西卫视", "湖南卫视", "浙江卫视", "东方卫视", "河北卫视"]:
+        s = key_summary[k]
+        print(f"  {k:8s}: {s['lines']} lines | top={s['top_speed_kbps']:7.1f} KB/s | {s['top_url'][:70]}")
+    print(f"  master_live.m3u: {master_m3u_path.stat().st_size} bytes")
+
+
+if __name__ == "__main__":
+    main()

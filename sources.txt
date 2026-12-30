@@ -1,0 +1,28 @@
+# 格式：类型|显示名称|URL（类型支持 live / vod）
+# 全部为公开源，无私人信息、无设备SN/MAC
+
+# === Live 直播源（13 条）===
+live|vbsky-huya|https://raw.githubusercontent.com/zhaozhaozha/iptv-sources/main/vbsky-huya.m3u
+live|damon-cn|https://raw.githubusercontent.com/Damon-zhouyufeng/tvbox-sources/main/live_cn.m3u
+live|yylunbo|https://sub.ottiptv.cc/yylunbo.m3u
+live|kimentanm|https://raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u
+live|suxuang|https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u
+live|guovin|https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv4/result.m3u
+live|supprise|https://fastly.jsdelivr.net/gh/Supprise0901/TVBox_live@main/live.txt
+live|zbds-txt|https://live.zbds.top/tv/iptv4.txt
+live|zbds-m3u|https://live.zbds.top/tv/iptv4.m3u
+live|iyouhun|https://www.iyouhun.com/tv/zb
+live|peterhchina|https://peterhchina.github.io/iptv/IPTV-V4.m3u
+live|hzxswjy|https://raw.githubusercontent.com/hzxswjy/tvbox-config/main/live.txt
+live|freetv|http://freetv.us.ci/live.m3u
+
+# === VOD 点播源（Type 1 纯 JSON 采集接口，无 jar 依赖）===
+vod|金鹰采集|https://jyzyapi.com/api.php/provide/vod/
+vod|虎牙采集|https://www.huyaapi.com/api.php/provide/vod/
+vod|光速采集|https://api.guangsuapi.com/api.php/provide/vod/
+vod|豪华B采集|https://hhzyapi.com/api.php/provide/vod/
+vod|大众采集|https://cdn.dzzyapi.com/api.php/provide/vod/
+vod|红牛采集|https://www.hongniuzy3.com/api.php/provide/vod
+vod|豪华采集|https://www.haohuazy.com/api.php/provide/vod
+vod|速播采集|https://subocj.com/api.php/provide/vod/
+vod|巨量采集|https://api.juliang.live/api/provide/vod/

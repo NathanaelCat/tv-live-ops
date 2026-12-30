@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+out/live_full_verified.m3u
+out/live_strict_verified.m3u
+out/ftv_live_config.json
