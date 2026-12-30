@@ -16,12 +16,13 @@ import json
 import os
 import re
 import ssl
+import sys
 import time
 import urllib.request
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent
 SOURCES_FILE = ROOT / "sources.txt"
@@ -728,9 +729,306 @@ def is_fallback_60_eligible(name: str) -> bool:
     return name in {"山西卫视", "湖南卫视"}
 
 
+BROWSER_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+
+
+def clean_title(t: str) -> str:
+    return re.sub(r"[\s·:：\-—!！,，。()（）《》]+", "", (t or "").lower())
+
+
+def fetch_douban_subjects(media_type: str, tag: str, type_id: int, type_name: str, limit: int) -> list[dict]:
+    url = (
+        f"https://movie.douban.com/j/search_subjects?type={media_type}"
+        f"&tag={quote(tag)}&sort=recommend&page_limit={limit}&page_start=0"
+    )
+    req = urllib.request.Request(
+        url, headers={"User-Agent": BROWSER_UA, "Referer": "https://movie.douban.com/"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=6.0, context=SSL_CTX) as resp:
+            j = json.loads(resp.read(262144).decode("utf-8", errors="ignore"))
+            out = []
+            for s in j.get("subjects", []):
+                title = (s.get("title") or "").strip()
+                if title:
+                    out.append(
+                        {
+                            "title": title,
+                            "rate": (s.get("rate") or "").strip(),
+                            "type_id": type_id,
+                            "type_name": type_name,
+                        }
+                    )
+            return out
+    except Exception:
+        return []
+
+
+def match_vod_item(cand: dict, search_apis: list[tuple[str, str]]) -> dict | None:
+    title = cand["title"]
+    norm_t = clean_title(title)
+    if not norm_t:
+        return None
+    for site_name, api in search_apis:
+        u = api.rstrip("/") + f"?ac=detail&wd={quote(title)}"
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": BROWSER_UA})
+            with urllib.request.urlopen(req, timeout=4.0, context=SSL_CTX) as resp:
+                j = json.loads(resp.read(262144).decode("utf-8", errors="ignore"))
+                best = None
+                for it in j.get("list", []):
+                    vname = (it.get("vod_name") or "").strip()
+                    vpic = (it.get("vod_pic") or "").strip()
+                    vplay = (it.get("vod_play_url") or "").strip()
+                    if not vpic.startswith("http") or "doubanio.com" in vpic.lower():
+                        continue
+                    if ".m3u8" not in vplay.lower():
+                        continue
+                    norm_v = clean_title(vname)
+                    if norm_v == norm_t:
+                        best = it
+                        break
+                    if best is None and norm_t in norm_v and len(norm_v) - len(norm_t) <= 4:
+                        best = it
+                if best is not None:
+                    rate = cand["rate"]
+                    rem = (best.get("vod_remarks") or "").strip()
+                    parts = []
+                    if rate and rate != "0":
+                        parts.append(f"豆瓣{rate}")
+                    if rem:
+                        parts.append(rem[:12])
+                    return {
+                        "vod_name": title,
+                        "type_id": cand["type_id"],
+                        "type_name": cand["type_name"],
+                        "vod_pic": best["vod_pic"].strip(),
+                        "vod_remarks": " · ".join(parts) if parts else site_name,
+                    }
+        except Exception:
+            continue
+    return None
+
+
+def build_douban_home(healthy_vod: list[dict]) -> list[dict]:
+    preferred_names = ["金鹰采集", "红牛采集", "魔都采集"]
+    search_apis: list[tuple[str, str]] = []
+    by_name = {v["name"]: v["api"] for v in healthy_vod}
+    for n in preferred_names:
+        if n in by_name:
+            search_apis.append((n, by_name[n]))
+    for v in healthy_vod:
+        pair = (v["name"], v["api"])
+        if pair not in search_apis and len(search_apis) < 3:
+            search_apis.append(pair)
+    if not search_apis:
+        return []
+
+    queries = [
+        ("tv", "国产剧", 1, "热门国产剧", 16),
+        ("movie", "热门", 2, "热门电影", 12),
+        ("tv", "热门", 1, "热门国产剧", 12),
+        ("tv", "综艺", 3, "热门综艺", 8),
+    ]
+    raw_cands: list[dict] = []
+    seen_titles: set[str] = set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        for batch in ex.map(lambda q: fetch_douban_subjects(*q), queries):
+            for it in batch:
+                nt = clean_title(it["title"])
+                if nt and nt not in seen_titles:
+                    seen_titles.add(nt)
+                    raw_cands.append(it)
+
+    print(f"Douban fetched {len(raw_cands)} unique trending candidates; matching against {[x[0] for x in search_apis]}...")
+    matched_by_type: dict[int, list[dict]] = {1: [], 2: [], 3: []}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+        for res in ex.map(lambda c: match_vod_item(c, search_apis), raw_cands):
+            if res is not None:
+                matched_by_type[res["type_id"]].append(res)
+
+    print(f"  Matched playable: drama={len(matched_by_type[1])}, movie={len(matched_by_type[2])}, variety={len(matched_by_type[3])}")
+
+    # Interleave: up to 10 dramas, 7 movies, 3 variety; backfill up to 20 from leftovers
+    selected: list[dict] = []
+    used_names: set[str] = set()
+    for tid, quota in ((1, 10), (2, 7), (3, 3)):
+        for it in matched_by_type[tid][:quota]:
+            selected.append(it)
+            used_names.add(clean_title(it["vod_name"]))
+    for tid in (1, 2, 3):
+        for it in matched_by_type[tid]:
+            if len(selected) >= 20:
+                break
+            nt = clean_title(it["vod_name"])
+            if nt not in used_names:
+                selected.append(it)
+                used_names.add(nt)
+
+    # Interleave dramas & movies visually for the homepage wall
+    dramas = [x for x in selected if x["type_id"] == 1]
+    movies = [x for x in selected if x["type_id"] == 2]
+    variety = [x for x in selected if x["type_id"] == 3]
+    interleaved: list[dict] = []
+    i = 0
+    while len(interleaved) < len(selected) and (i < len(dramas) or i < len(movies) or i < len(variety)):
+        if i < len(dramas):
+            interleaved.append(dramas[i])
+        if i < len(movies):
+            interleaved.append(movies[i])
+        if i % 3 == 2 and (i // 3) < len(variety):
+            interleaved.append(variety[i // 3])
+        i += 1
+    for v in variety:
+        if v not in interleaved:
+            interleaved.append(v)
+
+    # Fallback if Douban unreachable or < 5 playable matches
+    if len(interleaved) < 5:
+        print("  Douban matches < 5; falling back to latest non-junk posters from VOD APIs...")
+        skip_re = re.compile(r"(福利|伦理|成人|解说|预告|短剧|资讯|体育)")
+        interleaved = []
+        seen_fb: set[str] = set()
+        for site_name, api in search_apis:
+            try:
+                u = api.rstrip("/") + "?ac=videolist&pg=1"
+                req = urllib.request.Request(u, headers={"User-Agent": BROWSER_UA})
+                with urllib.request.urlopen(req, timeout=5.0, context=SSL_CTX) as resp:
+                    j = json.loads(resp.read(262144).decode("utf-8", errors="ignore"))
+                    for it in j.get("list", []):
+                        vname = (it.get("vod_name") or "").strip()
+                        vpic = (it.get("vod_pic") or "").strip()
+                        tname = (it.get("type_name") or "").strip()
+                        if not vname or not vpic.startswith("http") or "doubanio.com" in vpic.lower():
+                            continue
+                        if skip_re.search(tname) or skip_re.search(vname):
+                            continue
+                        nt = clean_title(vname)
+                        if nt in seen_fb:
+                            continue
+                        seen_fb.add(nt)
+                        interleaved.append(
+                            {
+                                "vod_name": vname,
+                                "type_id": 1,
+                                "type_name": "热门国产剧",
+                                "vod_pic": vpic,
+                                "vod_remarks": (it.get("vod_remarks") or site_name)[:16],
+                            }
+                        )
+                        if len(interleaved) >= 20:
+                            break
+            except Exception:
+                continue
+            if len(interleaved) >= 20:
+                break
+
+    final_items = []
+    for idx, it in enumerate(interleaved[:20], 1):
+        final_items.append(
+            {
+                "vod_id": str(idx),
+                "vod_name": it["vod_name"],
+                "type_id": it["type_id"],
+                "type_name": it["type_name"],
+                "vod_pic": it["vod_pic"],
+                "vod_remarks": it["vod_remarks"],
+            }
+        )
+    return final_items
+
+
+def write_vod_outputs(healthy_vod: list[dict], live_base_url: str) -> list[dict]:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    douban_items = build_douban_home(healthy_vod)
+    douban_doc = {
+        "code": 1,
+        "msg": "数据列表",
+        "page": 1,
+        "pagecount": 1,
+        "limit": 20,
+        "total": len(douban_items),
+        "class": [
+            {"type_id": 1, "type_name": "热门国产剧"},
+            {"type_id": 2, "type_name": "热门电影"},
+            {"type_id": 3, "type_name": "热门综艺"},
+        ],
+        "list": douban_items,
+    }
+    (OUT_DIR / "douban_home.json").write_text(
+        json.dumps(douban_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    sites: list[dict] = []
+    if len(douban_items) >= 5:
+        sites.append(
+            {
+                "key": "douban_hot",
+                "name": "🔥热门网剧电影榜",
+                "type": 1,
+                "api": f"{live_base_url}/douban_home.json",
+                "searchable": 0,
+                "quickSearch": 0,
+                "filter": 0,
+                "indexs": 1,
+            }
+        )
+    for i, v in enumerate(healthy_vod, 1):
+        sites.append(
+            {
+                "key": f"s{i}",
+                "name": v["name"],
+                "type": 1,
+                "api": v["api"],
+                "searchable": 1,
+                "quickSearch": 1,
+                "filter": 1,
+            }
+        )
+
+    kitkat_cfg = {
+        "sites": sites,
+        "lives": [],
+        "parses": [],
+        "flags": [],
+        "wallpaper": "",
+        "logo": "",
+        "spider": "",
+    }
+    cfg_text = json.dumps(kitkat_cfg, ensure_ascii=False, indent=2) + "\n"
+    (OUT_DIR / "kitkat_all.json").write_text(cfg_text, encoding="utf-8")
+    (OUT_DIR / "kitkat_vod.json").write_text(cfg_text, encoding="utf-8")
+    return douban_items
+
+
 def main() -> None:
     t_start = time.monotonic()
+    vod_only = "--vod-only" in sys.argv
+    live_base_url = os.environ.get(
+        "LIVE_BASE_URL",
+        "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out",
+    ).rstrip("/")
     live_feeds, vod_feeds = load_sources(SOURCES_FILE)
+    if vod_only:
+        print(f"[--vod-only] Probing {len(vod_feeds)} VOD feeds...")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
+            vod_results = list(ex.map(lambda item: probe_vod(item[0], item[1]), vod_feeds))
+        for res in vod_results:
+            mark = "OK " if res["ok"] else "ERR"
+            print(f"  [{mark}] {res['name']}: {res['latency_ms']}ms cls={res['class_count']} list={res['list_count']}")
+        healthy_vod = sorted(
+            [v for v in vod_results if v["ok"]],
+            key=lambda x: (0 if x["name"] in VOD_PRIORITY_NAMES else 1, x["latency_ms"]),
+        )
+        douban_items = write_vod_outputs(healthy_vod, live_base_url)
+        print(f"\n=== VOD-ONLY DONE in {round(time.monotonic() - t_start, 1)}s | VOD {len(healthy_vod)}/{len(vod_results)} | douban_home={len(douban_items)} items ===")
+        for it in douban_items[:10]:
+            print(f"  #{it['vod_id']:>2s} [{it['type_name']}] {it['vod_name']} ({it['vod_remarks']}) -> {it['vod_pic'][:55]}")
+        return
+
     print(f"Loaded {len(live_feeds)} live feeds, {len(vod_feeds)} VOD feeds from {SOURCES_FILE.name}")
 
     # 1. Fetch & parse all live upstream playlists
@@ -985,29 +1283,7 @@ def main() -> None:
     master_m3u_path = OUT_DIR / "master_live.m3u"
     master_m3u_path.write_text("\n".join(m3u_lines) + "\n", encoding="utf-8")
 
-    kitkat_cfg = {
-        "sites": [
-            {
-                "key": f"s{i}",
-                "name": v["name"],
-                "type": 1,
-                "api": v["api"],
-                "searchable": 1,
-                "quickSearch": 1,
-                "filter": 1,
-            }
-            for i, v in enumerate(healthy_vod, 1)
-        ],
-        "lives": [],
-        "parses": [],
-        "flags": [],
-        "wallpaper": "",
-        "logo": "",
-        "spider": "",
-    }
-    (OUT_DIR / "kitkat_all.json").write_text(
-        json.dumps(kitkat_cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    douban_items = write_vod_outputs(healthy_vod, live_base_url)
 
     key_names = [f"CCTV-{i}" for i in range(1, 18)] + [
         "CCTV-5+",
@@ -1040,6 +1316,7 @@ def main() -> None:
         "key_channels": key_summary,
         "vod_ok": len(healthy_vod),
         "vod_total": len(vod_results),
+        "douban_home_count": len(douban_items),
         "vod_results": vod_results,
         "feeds": feed_stats,
     }

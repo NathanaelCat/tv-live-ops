@@ -23,6 +23,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add out/master_live.m3u out/kitkat_all.json out/status.json
+          git add out/master_live.m3u out/kitkat_all.json out/kitkat_vod.json out/douban_home.json out/status.json
           git diff --cached --quiet || git commit -m "chore: refresh live & VOD rankings"
           git push

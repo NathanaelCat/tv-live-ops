@@ -1,0 +1,184 @@
+{
+  "code": 1,
+  "msg": "数据列表",
+  "page": 1,
+  "pagecount": 1,
+  "limit": 20,
+  "total": 20,
+  "class": [
+    {
+      "type_id": 1,
+      "type_name": "热门国产剧"
+    },
+    {
+      "type_id": 2,
+      "type_name": "热门电影"
+    },
+    {
+      "type_id": 3,
+      "type_name": "热门综艺"
+    }
+  ],
+  "list": [
+    {
+      "vod_id": "1",
+      "vod_name": "美顺与长生",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/f940923eb2f251c06685c2088c12ee4d.jpg",
+      "vod_remarks": "第8集"
+    },
+    {
+      "vod_id": "2",
+      "vod_name": "以他人之名",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/d55c953685899368847e126a14185923.jpg",
+      "vod_remarks": "豆瓣8.4 · 正片"
+    },
+    {
+      "vod_id": "3",
+      "vod_name": "明日乐园",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/55f00832d93173adfd7bc66778f0a16f.jpg",
+      "vod_remarks": "第09集"
+    },
+    {
+      "vod_id": "4",
+      "vod_name": "克里夫·布斯的惊险再冒险",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/f421f2cdcc6a88f5def3696182a49b1b.jpg",
+      "vod_remarks": "豆瓣7.9 · 正片"
+    },
+    {
+      "vod_id": "5",
+      "vod_name": "向野的我们",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/baa24164444ed85500bb0dcca2bf6118.jpg",
+      "vod_remarks": "好好吃"
+    },
+    {
+      "vod_id": "6",
+      "vod_name": "墨",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/feaf23482ff4eb0c97088b7e1c948e4e.jpg",
+      "vod_remarks": "豆瓣7.4 · 第101集"
+    },
+    {
+      "vod_id": "7",
+      "vod_name": "花儿与少年·丝路季",
+      "type_id": 3,
+      "type_name": "热门综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/31e5ae24de8fb3d176474eb6f3dca491.jpg",
+      "vod_remarks": "豆瓣9.3 · 特别企划 下"
+    },
+    {
+      "vod_id": "8",
+      "vod_name": "紫色大丽花",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/b955f93d846d46cb2818512bd777c316.jpg",
+      "vod_remarks": "第09集"
+    },
+    {
+      "vod_id": "9",
+      "vod_name": "人生来点甜",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/ca344ed1070ef16495c1b39e55ed18ae.jpg",
+      "vod_remarks": "豆瓣7.0 · 正片"
+    },
+    {
+      "vod_id": "10",
+      "vod_name": "新聊斋",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/bafd3408e33ff84eb3445f1f57d94443.jpg",
+      "vod_remarks": "第33集"
+    },
+    {
+      "vod_id": "11",
+      "vod_name": "罗摩衍那：传奇崛起",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/c9aa2f73002e81f5e059ed1184113a44.jpg",
+      "vod_remarks": "豆瓣8.2 · 正片"
+    },
+    {
+      "vod_id": "12",
+      "vod_name": "心诉",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/3a0d7430f1055b8bdc3737d8bd573487.jpg",
+      "vod_remarks": "第30集已完结"
+    },
+    {
+      "vod_id": "13",
+      "vod_name": "可能的爱",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/3ab9908e72be3f7922dfc68a17730c23.jpg",
+      "vod_remarks": "豆瓣8.6 · 正片"
+    },
+    {
+      "vod_id": "14",
+      "vod_name": "喜剧之王单口季",
+      "type_id": 3,
+      "type_name": "热门综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/2a0c7668910b8ee5928c5255c5855f5c.jpg",
+      "vod_remarks": "豆瓣8.2 · 飞行气氛组特辑"
+    },
+    {
+      "vod_id": "15",
+      "vod_name": "喜人奇妙夜3",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://www.mdzypic.com/upload/vod/20261206-1/e4ad768e9b0c22e5fed65937e3b17ce5.webp",
+      "vod_remarks": "豆瓣6.9 · 更新至20261228期"
+    },
+    {
+      "vod_id": "16",
+      "vod_name": "峡湾",
+      "type_id": 2,
+      "type_name": "热门电影",
+      "vod_pic": "https://image.jinyingimg.com/cover/0c5c6b798bb86832e5a0d95d06b3b6ed.jpg",
+      "vod_remarks": "豆瓣8.0 · 正片"
+    },
+    {
+      "vod_id": "17",
+      "vod_name": "后会友期",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/a1f0d627837e3930857ed8f98618ad30.jpg",
+      "vod_remarks": "豆瓣8.1 · 真心话第6期"
+    },
+    {
+      "vod_id": "18",
+      "vod_name": "云初令",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/d4185ed16b305c2b003b16a2fae60ad9.jpg",
+      "vod_remarks": "豆瓣6.3 · 第24集已完结"
+    },
+    {
+      "vod_id": "19",
+      "vod_name": "喜人奇妙夜",
+      "type_id": 3,
+      "type_name": "热门综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/f9bafdeff998e2711d3033b720bec495.jpg",
+      "vod_remarks": "豆瓣7.6 · 毕业旅行特辑"
+    },
+    {
+      "vod_id": "20",
+      "vod_name": "现在就出发 第四季",
+      "type_id": 1,
+      "type_name": "热门国产剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/922754ecc14380fcfa4ff0635d066912.jpg",
+      "vod_remarks": "豆瓣8.0 · 第10期特别加更"
+    }
+  ]
+}

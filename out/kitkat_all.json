@@ -1,6 +1,16 @@
 {
   "sites": [
     {
+      "key": "douban_hot",
+      "name": "🔥热门网剧电影榜",
+      "type": 1,
+      "api": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/douban_home.json",
+      "searchable": 0,
+      "quickSearch": 0,
+      "filter": 0,
+      "indexs": 1
+    },
+    {
       "key": "s1",
       "name": "金鹰采集",
       "type": 1,
@@ -56,18 +66,18 @@
     },
     {
       "key": "s7",
-      "name": "如意采集",
+      "name": "速播采集",
       "type": 1,
-      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
+      "api": "https://subocj.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
     },
     {
       "key": "s8",
-      "name": "速播采集",
+      "name": "如意采集",
       "type": 1,
-      "api": "https://subocj.com/api.php/provide/vod/",
+      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
