@@ -42,7 +42,7 @@
       "type_id": 1,
       "type_name": "热门国产剧",
       "vod_pic": "https://image.jinyingimg.com/cover/55f00832d93173adfd7bc66778f0a16f.jpg",
-      "vod_remarks": "第09集"
+      "vod_remarks": "第11集"
     },
     {
       "vod_id": "4",
@@ -54,19 +54,19 @@
     },
     {
       "vod_id": "5",
-      "vod_name": "向野的我们",
+      "vod_name": "紫色大丽花",
       "type_id": 1,
       "type_name": "热门国产剧",
-      "vod_pic": "https://image.jinyingimg.com/cover/baa24164444ed85500bb0dcca2bf6118.jpg",
-      "vod_remarks": "好好吃"
+      "vod_pic": "https://image.jinyingimg.com/cover/b955f93d846d46cb2818512bd777c316.jpg",
+      "vod_remarks": "第09集"
     },
     {
       "vod_id": "6",
-      "vod_name": "墨",
+      "vod_name": "戴高乐之战：我写下你的名字",
       "type_id": 2,
       "type_name": "热门电影",
-      "vod_pic": "https://image.jinyingimg.com/cover/feaf23482ff4eb0c97088b7e1c948e4e.jpg",
-      "vod_remarks": "豆瓣7.4 · 第101集"
+      "vod_pic": "https://image.jinyingimg.com/cover/9ade508d5aca3ac1aa4b088468094213.jpg",
+      "vod_remarks": "豆瓣7.7 · 正片"
     },
     {
       "vod_id": "7",
@@ -78,19 +78,19 @@
     },
     {
       "vod_id": "8",
-      "vod_name": "紫色大丽花",
+      "vod_name": "向野的我们",
       "type_id": 1,
       "type_name": "热门国产剧",
-      "vod_pic": "https://image.jinyingimg.com/cover/b955f93d846d46cb2818512bd777c316.jpg",
-      "vod_remarks": "第09集"
+      "vod_pic": "https://image.jinyingimg.com/cover/baa24164444ed85500bb0dcca2bf6118.jpg",
+      "vod_remarks": "好好吃"
     },
     {
       "vod_id": "9",
-      "vod_name": "人生来点甜",
+      "vod_name": "墨",
       "type_id": 2,
       "type_name": "热门电影",
-      "vod_pic": "https://image.jinyingimg.com/cover/ca344ed1070ef16495c1b39e55ed18ae.jpg",
-      "vod_remarks": "豆瓣7.0 · 正片"
+      "vod_pic": "https://image.jinyingimg.com/cover/feaf23482ff4eb0c97088b7e1c948e4e.jpg",
+      "vod_remarks": "豆瓣7.4 · 第101集"
     },
     {
       "vod_id": "10",
@@ -142,11 +142,11 @@
     },
     {
       "vod_id": "16",
-      "vod_name": "峡湾",
+      "vod_name": "夜店小子",
       "type_id": 2,
       "type_name": "热门电影",
-      "vod_pic": "https://image.jinyingimg.com/cover/0c5c6b798bb86832e5a0d95d06b3b6ed.jpg",
-      "vod_remarks": "豆瓣8.0 · 正片"
+      "vod_pic": "https://image.jinyingimg.com/cover/7021eb337d9e2dd3354f74c2ce49599e.jpg",
+      "vod_remarks": "豆瓣7.7 · 正片"
     },
     {
       "vod_id": "17",
@@ -174,11 +174,11 @@
     },
     {
       "vod_id": "20",
-      "vod_name": "现在就出发 第四季",
+      "vod_name": "士兵荣耀",
       "type_id": 1,
       "type_name": "热门国产剧",
-      "vod_pic": "https://image.jinyingimg.com/cover/922754ecc14380fcfa4ff0635d066912.jpg",
-      "vod_remarks": "豆瓣8.0 · 第10期特别加更"
+      "vod_pic": "https://image.jinyingimg.com/cover/8f4fc8517ef09b9d95ccec061c993177.jpg",
+      "vod_remarks": "第06集"
     }
   ]
 }
