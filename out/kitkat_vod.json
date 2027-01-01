@@ -30,18 +30,18 @@
     },
     {
       "key": "s3",
-      "name": "虎牙采集",
+      "name": "光速采集",
       "type": 1,
-      "api": "https://www.huyaapi.com/api.php/provide/vod/",
+      "api": "https://api.guangsuapi.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
     },
     {
       "key": "s4",
-      "name": "光速采集",
+      "name": "虎牙采集",
       "type": 1,
-      "api": "https://api.guangsuapi.com/api.php/provide/vod/",
+      "api": "https://www.huyaapi.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
@@ -75,18 +75,18 @@
     },
     {
       "key": "s8",
-      "name": "巨量采集",
+      "name": "如意采集",
       "type": 1,
-      "api": "https://api.juliang.live/api/provide/vod/",
+      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
     },
     {
       "key": "s9",
-      "name": "如意采集",
+      "name": "巨量采集",
       "type": 1,
-      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
+      "api": "https://api.juliang.live/api/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
