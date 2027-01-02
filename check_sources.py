@@ -1447,6 +1447,7 @@ def main() -> None:
     master_m3u_path.write_text(m3u_text, encoding="utf-8")
     (OUT_DIR / "master_live_cn.m3u").write_text(m3u_text, encoding="utf-8")
     (OUT_DIR / "master_live_v3.m3u").write_text(m3u_text, encoding="utf-8")
+    (OUT_DIR / "live.m3u").write_text(m3u_text, encoding="utf-8")
 
     douban_items = write_vod_outputs(healthy_vod, live_base_url)
 
