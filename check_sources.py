@@ -65,6 +65,8 @@ BLACKLIST_DOMAIN_SUFFIXES = (
     "bdstatic.com",
     "baidubce.com",
     "kwimgs.com",
+    "ls.qingting.fm",
+    "byteimg.com",
 )
 
 BLACKLIST_URLS: set[str] = {
@@ -97,36 +99,34 @@ GROUP_ORDER = [
     "央视频道",
     "卫视频道",
     "山西本地",
-    "电影与轮播",
-    "戏曲纪录体育",
-    "少儿卡通",
+    "精选纪实少儿",
 ]
 
 MAX_LINES_PER_GROUP = {
     "央视频道": 5,
     "卫视频道": 5,
-    "山西本地": 5,
-    "电影与轮播": 3,
-    "戏曲纪录体育": 3,
-    "少儿卡通": 3,
+    "山西本地": 3,
+    "精选纪实少儿": 3,
 }
 
 MAX_CANDIDATES_PER_CH = {
     "央视频道": 120,
     "卫视频道": 60,
     "山西本地": 25,
-    "电影与轮播": 16,
-    "戏曲纪录体育": 10,
-    "少儿卡通": 10,
+    "精选纪实少儿": 30,
 }
 
-GROUP_MAX_CHANNELS = {
-    "电影与轮播": 25,
-    "戏曲纪录体育": 10,
-    "少儿卡通": 6,
-}
+GROUP_MAX_CHANNELS: dict[str, int] = {}
 
-CCTV_ALLOWED = {f"CCTV-{i}" for i in range(1, 18)} | {"CCTV-5+", "CCTV-4K", "CCTV-梨园"}
+CCTV_ALLOWED = {f"CCTV-{i}" for i in range(1, 18)} | {"CCTV-5+"}
+
+CURATED_EXTRA_SET = {
+    "北京纪实",
+    "之江纪录",
+    "卡酷少儿",
+    "金鹰卡通",
+    "浙江少儿",
+}
 
 MOVIE_OFFICIAL_SET = {
     "CHC动作电影",
@@ -195,7 +195,6 @@ SATELLITE_PRIORITY = [
     "内蒙古卫视",
     "海南卫视",
     "兵团卫视",
-    "三沙卫视",
 ]
 SATELLITE_SET = set(SATELLITE_PRIORITY)
 SATELLITE_RANK = {name: i for i, name in enumerate(SATELLITE_PRIORITY)}
@@ -316,9 +315,12 @@ def normalize_stream_url(raw: str) -> str | None:
     u = raw.strip()
     if "$" in u:
         u = u.split("$", 1)[0].strip()
-    if not (u.startswith("http://") or u.startswith("https://")):
+    if u.startswith("https://shangyan-livod-cdn.cmsrict.com/"):
+        u = "http://" + u[len("https://"):]
+    # Android 4.4.4 KitKat CA store rejects modern HTTPS certs; enforce plain HTTP for live streams
+    if not u.startswith("http://"):
         return None
-    if u.startswith("http://[") or u.startswith("https://["):
+    if u.startswith("http://["):
         return None
     try:
         sp = urlsplit(u)
@@ -431,14 +433,8 @@ def classify_group(name: str, orig_group: str = "") -> str | None:
         return "卫视频道"
     if SHANXI_RE.search(name):
         return "山西本地"
-    if name in MOVIE_OFFICIAL_SET:
-        return "电影与轮播"
-    if len(name) <= 8 and not MOVIE_NOISE_RE.search(name) and MOVIE_CAROUSEL_RE.search(name):
-        return "电影与轮播"
-    if DOC_SPORTS_OPERA_ALLOW_RE.search(name):
-        return "戏曲纪录体育"
-    if KIDS_ALLOW_RE.search(name):
-        return "少儿卡通"
+    if name in CURATED_EXTRA_SET:
+        return "精选纪实少儿"
     return None
 
 
@@ -590,6 +586,10 @@ def probe_stream(url: str) -> dict | None:
             if resp.status not in (200, 206):
                 return None
             final_url = resp.geturl() or url
+            if final_url.startswith("https://shangyan-livod-cdn.cmsrict.com/"):
+                final_url = "http://" + final_url[len("https://"):]
+            if final_url.startswith("https://"):
+                return None
             if is_blacklisted_url(final_url):
                 return None
             first = resp.read(16384)
@@ -650,8 +650,16 @@ def probe_stream(url: str) -> dict | None:
                     return None
                 speed = (len(data) / 1024.0) / elapsed
 
+        resolved_final = playlist_url or url
+        if resolved_final.startswith("https://shangyan-livod-cdn.cmsrict.com/"):
+            resolved_final = "http://" + resolved_final[len("https://"):]
+        if resolved_final.startswith("https://"):
+            return None
+        emit_url = url
+        if url.startswith("http://45.192.97.170:8880/play/") and resolved_final.startswith("http://shangyan-livod-cdn.cmsrict.com/"):
+            emit_url = resolved_final
         host = (urlsplit(url).hostname or "").lower()
-        final_host = (urlsplit(playlist_url or url).hostname or "").lower()
+        final_host = (urlsplit(resolved_final).hostname or "").lower()
         penalty = SLOW_PENALTY_HOSTS.get(host, 1.0)
         if "miguvideo.com" in final_host or "live.264788.xyz" in final_host:
             penalty *= 0.25
@@ -659,13 +667,16 @@ def probe_stream(url: str) -> dict | None:
             penalty *= 0.25
         if any(final_host == p or final_host.endswith("." + p) for p in ("cmsrict.com", "cztv.com", "hebtv.com", "bestv.cn")):
             penalty *= 3.0
-        low_url = url.lower()
+        if emit_url == resolved_final:
+            penalty *= 1.15
+        low_url = emit_url.lower()
         if any(k in low_url for k in ("2160p", "4k", "uhd", "hevc", "h265")):
             penalty *= 0.15
-        http_bonus = 1.05 if url.startswith("http://") else 1.0
+        http_bonus = 1.05 if emit_url.startswith("http://") else 1.0
         return {
             "url": url,
-            "final_url": playlist_url or url,
+            "emit_url": emit_url,
+            "final_url": resolved_final,
             "bytes": len(data),
             "speed_kbps": round(speed, 1),
             "score": round(speed * penalty * http_bonus, 1),
@@ -1182,17 +1193,14 @@ def main() -> None:
 
     unique_urls = list(probed_urls)
 
-    # 3b. 7-second true-live sliding-window check for 央视频道 & top 15 卫视频道
-    live_check_urls: list[str] = []
-    for u, res in url_results.items():
-        if not res.get("is_hls") or not res.get("playlist_url"):
-            continue
-        if any(grp == "央视频道" or (grp == "卫视频道" and ch in top_sats) for grp, ch in probe_targets[u]):
-            live_check_urls.append(u)
+    # 3b. 7-second true-live sliding-window check on ALL HLS candidates
+    live_check_urls: list[str] = [
+        u for u, res in url_results.items() if res.get("is_hls") and res.get("playlist_url")
+    ]
 
     frozen_rejected = 0
     if live_check_urls:
-        print(f"\nSleeping 7s for true-live sliding-window check on {len(live_check_urls)} core HLS streams (VOD probed in parallel)...")
+        print(f"\nSleeping 7s for true-live sliding-window check on ALL {len(live_check_urls)} HLS streams (VOD probed in parallel)...")
         with concurrent.futures.ThreadPoolExecutor(max_workers=9) as vod_ex:
             vod_futs = [vod_ex.submit(probe_vod, item[0], item[1]) for item in vod_feeds]
             time.sleep(7.0)
@@ -1211,87 +1219,175 @@ def main() -> None:
         with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
             vod_results = list(ex.map(lambda item: probe_vod(item[0], item[1]), vod_feeds))
 
-    # 3c. Hardware-decode gate via ffprobe for Android 4.4.4 (reject HEVC, H.264 level > 4.1, empty video)
-    hw_rejected = 0
-    if shutil.which("ffprobe"):
-        hw_urls: list[str] = []
-        seen_hw: set[str] = set()
-        for u, res in url_results.items():
-            if u in seen_hw:
-                continue
-            if any(grp == "央视频道" or (grp == "卫视频道" and ch == "山西卫视") for grp, ch in probe_targets[u]):
-                seen_hw.add(u)
-                hw_urls.append(u)
-
-        def ffprobe_hw_check(u: str) -> tuple[str, bool, str]:
-            try:
-                cmd = [
-                    "ffprobe", "-v", "error", "-user_agent", UA,
-                    "-analyzeduration", "3000000", "-probesize", "1500000",
-                    "-select_streams", "v:0",
-                    "-show_entries", "stream=codec_name,level,has_b_frames,width,height",
-                    "-of", "json", u,
-                ]
-                p = subprocess.run(cmd, capture_output=True, text=True, timeout=6)
-                if p.returncode != 0:
-                    return u, True, "ffprobe_err_keep"
-                streams = (json.loads(p.stdout) or {}).get("streams") or []
-                if not streams:
-                    return u, False, "no_video"
-                st = streams[0]
-                codec = (st.get("codec_name") or "").lower()
-                lvl = st.get("level")
-                w = st.get("width") or 0
-                if not codec or w == 0:
-                    return u, False, "empty_video"
-                if codec in ("hevc", "h265", "av1", "vp9"):
-                    return u, False, f"codec={codec}"
-                if codec == "h264" and isinstance(lvl, int) and lvl > 41:
-                    return u, False, f"h264_L{lvl}"
-                return u, True, f"{codec}_L{lvl}_B{st.get('has_b_frames')}"
-            except Exception:
-                return u, True, "timeout_keep"
-
-        print(f"\nRunning parallel ffprobe HW-decode gate on {len(hw_urls)} core streams (reject HEVC / H.264 L>4.1 / no video)...")
-        with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-            for u, ok, reason in ex.map(ffprobe_hw_check, hw_urls):
-                if not ok and u in url_results:
-                    hw_rejected += 1
-                    del url_results[u]
-        print(f"  Rejected {hw_rejected} HW-incompatible core streams.")
-
-    # 4. Assemble per-channel verified streams
-    grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
+    # 3c & 4. Full 100%-coverage ffprobe + 5s ffmpeg ZERO-ERROR real decode gate (two-wave, 24 workers)
     ch_passed: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for u, res in url_results.items():
         for key in probe_targets[u]:
             ch_passed[key].append(res)
 
+    ch_ranked: dict[tuple[str, str], list[dict]] = {}
+    for key, items in ch_passed.items():
+        dedup: dict[tuple[str, int | None, str, str], dict] = {}
+        for it in items:
+            skey = scheme_agnostic_key(it.get("final_url") or it["url"])
+            prev = dedup.get(skey)
+            if prev is None or it["score"] > prev["score"]:
+                dedup[skey] = it
+        ranked = sorted(dedup.values(), key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
+        good = [x for x in ranked if x["speed_kbps"] >= 100.0]
+        if not good and is_fallback_60_eligible(key[1]):
+            good = [x for x in ranked if x["speed_kbps"] >= 60.0]
+        if good:
+            ch_ranked[key] = good[:8]
+
+    hw_rejected = 0
+    decode_cache: dict[str, tuple[bool, dict]] = {}
+    has_ff = bool(shutil.which("ffprobe") and shutil.which("ffmpeg"))
+
+    def verify_real_decode(u: str) -> tuple[str, bool, dict]:
+        if u.startswith("https://"):
+            return u, False, {"reason": "https_banned"}
+        try:
+            # Step A: ffprobe container & codec gate
+            cmd_p = [
+                "ffprobe", "-v", "error", "-user_agent", UA,
+                "-analyzeduration", "4000000", "-probesize", "2000000",
+                "-show_entries", "stream=codec_type,codec_name,level,width,height,has_b_frames,channels",
+                "-of", "json", u,
+            ]
+            p = subprocess.run(cmd_p, capture_output=True, text=True, timeout=7)
+            if p.returncode != 0:
+                return u, False, {"reason": "ffprobe_fail"}
+            streams = (json.loads(p.stdout) or {}).get("streams") or []
+            v = next((s for s in streams if s.get("codec_type") == "video"), None)
+            a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+            if not v or not a:
+                return u, False, {"reason": "missing_av"}
+            vcodec = (v.get("codec_name") or "").lower()
+            lvl = v.get("level")
+            w = v.get("width") or 0
+            h = v.get("height") or 0
+            bf = v.get("has_b_frames")
+            acodec = (a.get("codec_name") or "").lower()
+            ach = a.get("channels") or 0
+            if vcodec != "h264" or w <= 0 or w > 1920:
+                return u, False, {"reason": f"bad_v:{vcodec}_{w}x{h}"}
+            if isinstance(lvl, int) and lvl > 41:
+                return u, False, {"reason": f"h264_L{lvl}"}
+            if acodec not in ("aac", "mp2", "mp3") or ach not in (1, 2):
+                return u, False, {"reason": f"bad_a:{acodec}_{ach}ch"}
+
+            # Step B: 5s real ffmpeg decode (must exit 0, wall <= 6.5s, stderr error count == 0)
+            cmd_d = [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-user_agent", UA, "-rw_timeout", "5000000",
+                "-t", "5", "-i", u, "-f", "null", "-",
+            ]
+            td0 = time.monotonic()
+            pd = subprocess.run(cmd_d, capture_output=True, text=True, timeout=11)
+            wall = round(time.monotonic() - td0, 2)
+            errs = [ln.strip() for ln in (pd.stderr or "").splitlines() if ln.strip()]
+            if pd.returncode != 0:
+                return u, False, {"reason": f"ffmpeg_rc={pd.returncode}"}
+            if wall > 6.5:
+                return u, False, {"reason": f"slow:{wall}s"}
+            if errs:
+                return u, False, {"reason": f"errs={len(errs)}"}
+
+            mult = 1.25 if acodec == "aac" else (0.6 if acodec == "mp2" else 0.9)
+            if bf == 0:
+                mult *= 1.15
+            return u, True, {
+                "vcodec": vcodec,
+                "res": f"{w}x{h}",
+                "level": lvl,
+                "b_frames": bf,
+                "acodec": acodec,
+                "ach": ach,
+                "wall": wall,
+                "mult": mult,
+            }
+        except subprocess.TimeoutExpired:
+            return u, False, {"reason": "timeout"}
+        except Exception:
+            return u, False, {"reason": "exc"}
+
+    if has_ff:
+        print("\nRunning FULL 100%-coverage HTTP-only ffprobe + 5s zero-error ffmpeg gate (24 workers)...")
+
+        def run_decode_batch(label: str, items: list[dict]) -> None:
+            nonlocal hw_rejected
+            todo: list[str] = []
+            seen_u: set[str] = set()
+            for it in items:
+                eu = it.get("emit_url") or it["url"]
+                if eu not in decode_cache and eu not in seen_u:
+                    seen_u.add(eu)
+                    todo.append(eu)
+            if not todo:
+                return
+            t_b = time.monotonic()
+            ok_n = 0
+            bad_n = 0
+            with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
+                for eu, ok, meta in ex.map(verify_real_decode, todo):
+                    decode_cache[eu] = (ok, meta)
+                    if ok:
+                        ok_n += 1
+                    else:
+                        bad_n += 1
+                        hw_rejected += 1
+            print(f"  [{label}] tested {len(todo)} URLs in {time.monotonic() - t_b:.1f}s | pass={ok_n} reject={bad_n}")
+
+        # Wave A: top 2 candidates of every channel
+        wave_a = [it for cand_list in ch_ranked.values() for it in cand_list[:2]]
+        run_decode_batch("Decode A", wave_a)
+
+        # Wave B: candidates 3..8 ONLY for channels still needing verified backups
+        wave_b: list[dict] = []
+        for key, cand_list in ch_ranked.items():
+            target = MAX_LINES_PER_GROUP[key[0]]
+            passed_so_far = sum(
+                1 for it in cand_list[:2] if decode_cache.get(it.get("emit_url") or it["url"], (False, {}))[0]
+            )
+            if passed_so_far < target:
+                wave_b.extend(cand_list[2:8])
+        run_decode_batch("Decode B", wave_b)
+        print(f"  Total rejected by real decode gate: {hw_rejected}")
+    else:
+        print("\n[WARN] ffprobe/ffmpeg not found; skipping real decode gate!")
+
+    # Zero-tolerance emission: ONLY emit lines that passed real decode gate (when ffprobe/ffmpeg present)
+    grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
     for grp in GROUP_ORDER:
         grp_items: list[dict] = []
         max_lines = MAX_LINES_PER_GROUP[grp]
-        for key, items in ch_passed.items():
+        for key, cand_list in ch_ranked.items():
             if key[0] != grp:
                 continue
             canon = key[1]
-            # Scheme-agnostic deduplication on BOTH original URL and redirected final_url
-            dedup: dict[tuple[str, int | None, str, str], dict] = {}
-            for it in items:
-                skey = scheme_agnostic_key(it.get("final_url") or it["url"])
-                prev = dedup.get(skey)
-                if prev is None or it["score"] > prev["score"]:
-                    dedup[skey] = it
-            ranked = sorted(dedup.values(), key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
-
-            good = [x for x in ranked if x["speed_kbps"] >= 100.0]
-            if not good and is_fallback_60_eligible(canon):
-                good = [x for x in ranked if x["speed_kbps"] >= 60.0]
-
-            if not good:
+            verified: list[dict] = []
+            for it in cand_list:
+                eu = it.get("emit_url") or it["url"]
+                if eu.startswith("https://"):
+                    continue
+                if has_ff:
+                    ok, meta = decode_cache.get(eu, (False, {}))
+                    if not ok:
+                        continue
+                    it_copy = dict(it)
+                    it_copy["url"] = eu
+                    it_copy["score"] = round(it["score"] * meta["mult"], 1)
+                    it_copy["decode_meta"] = meta
+                    verified.append(it_copy)
+                else:
+                    it_copy = dict(it)
+                    it_copy["url"] = eu
+                    verified.append(it_copy)
+            if not verified:
                 continue
-            selected = good[:max_lines]
-            if grp == "电影与轮播" and len(selected) < 2 and selected[0]["speed_kbps"] < 300.0:
-                continue
+            verified.sort(key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
+            selected = verified[:max_lines]
             grp_items.append(
                 {
                     "name": canon,
@@ -1307,7 +1403,6 @@ def main() -> None:
         elif grp == "卫视频道":
             grp_items.sort(key=lambda x: (SATELLITE_RANK.get(x["name"], 999), -x["top_score"], x["name"]))
         else:
-            # Prefer multi-line reliability first, then speed
             grp_items.sort(key=lambda x: (-len(x["streams"]), -x["top_score"], x["name"]))
             max_ch = GROUP_MAX_CHANNELS.get(grp)
             if max_ch is not None:
@@ -1351,6 +1446,7 @@ def main() -> None:
     m3u_text = "\n".join(m3u_lines) + "\n"
     master_m3u_path.write_text(m3u_text, encoding="utf-8")
     (OUT_DIR / "master_live_cn.m3u").write_text(m3u_text, encoding="utf-8")
+    (OUT_DIR / "master_live_v3.m3u").write_text(m3u_text, encoding="utf-8")
 
     douban_items = write_vod_outputs(healthy_vod, live_base_url)
 
