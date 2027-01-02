@@ -6,10 +6,10 @@
   "probed_urls": 1598,
   "valid_media_urls": 362,
   "frozen_hls_rejected": 6,
-  "total_channels": 46,
-  "total_streams": 68,
+  "total_channels": 45,
+  "total_streams": 66,
   "group_counts": {
-    "央视频道": 18,
+    "央视频道": 17,
     "卫视频道": 25,
     "纪实与少儿": 3
   },
@@ -90,9 +90,9 @@
       "top_url": "http://shangyan-livod-cdn.cmsrict.com/gitv_live/G_CCTV-15-HQ/G_CCTV-15-HQ.m3u8"
     },
     "CCTV-16": {
-      "lines": 1,
-      "top_speed_kbps": 148.0,
-      "top_url": "http://go.kdsvip.top/ysp/cctv16"
+      "lines": 0,
+      "top_speed_kbps": 0.0,
+      "top_url": ""
     },
     "CCTV-17": {
       "lines": 1,

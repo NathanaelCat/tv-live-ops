@@ -1,0 +1,88 @@
+{
+  "code": 1,
+  "msg": "数据列表",
+  "page": 1,
+  "pagecount": 1,
+  "limit": 20,
+  "total": 9,
+  "class": [
+    {
+      "type_id": 4,
+      "type_name": "热播综艺"
+    }
+  ],
+  "list": [
+    {
+      "vod_id": "1",
+      "vod_name": "花儿与少年·丝路季",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/31e5ae24de8fb3d176474eb6f3dca491.jpg",
+      "vod_remarks": "豆瓣9.3 · 特别企划 下"
+    },
+    {
+      "vod_id": "2",
+      "vod_name": "喜剧之王单口季",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/2a0c7668910b8ee5928c5255c5855f5c.jpg",
+      "vod_remarks": "豆瓣8.2 · 飞行气氛组特辑"
+    },
+    {
+      "vod_id": "3",
+      "vod_name": "喜人奇妙夜",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/f9bafdeff998e2711d3033b720bec495.jpg",
+      "vod_remarks": "豆瓣7.6 · 毕业旅行特辑"
+    },
+    {
+      "vod_id": "4",
+      "vod_name": "快乐再出发",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/683a1c93fba8f45836af5ebf08c662f8.jpg",
+      "vod_remarks": "豆瓣9.6 · 第220913期"
+    },
+    {
+      "vod_id": "5",
+      "vod_name": "脱口秀和Ta的朋友们",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/594d8101710a33bb51435cbe25d04f68.jpg",
+      "vod_remarks": "豆瓣6.8 · 第10期下"
+    },
+    {
+      "vod_id": "6",
+      "vod_name": "一年一度喜剧大赛",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/74cf190d5c38c1a052d96e4ad0ec10fd.jpg",
+      "vod_remarks": "豆瓣8.6 · 史策大秀隐藏技能"
+    },
+    {
+      "vod_id": "7",
+      "vod_name": "海妖的呼唤：火之岛生存战",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/e66292f43e32d3b92d2c00229a6afe55.jpg",
+      "vod_remarks": "豆瓣9.5 · 第10集完结"
+    },
+    {
+      "vod_id": "8",
+      "vod_name": "守护解放西",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/5a5abe3c5d675d05ce98484ca2bfa3fa.jpg",
+      "vod_remarks": "豆瓣8.6 · 第10集"
+    },
+    {
+      "vod_id": "9",
+      "vod_name": "快乐再出发·山海季",
+      "type_id": 4,
+      "type_name": "热播综艺",
+      "vod_pic": "https://image.jinyingimg.com/cover/661eeede49109c36123023ba289fd3fb.jpg",
+      "vod_remarks": "豆瓣8.9 · 加更版第13期"
+    }
+  ]
+}

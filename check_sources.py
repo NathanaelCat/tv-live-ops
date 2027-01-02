@@ -53,6 +53,8 @@ BLACKLIST_HOSTS = {
     "www.ikerobot.com",
     "116.52.173.24",
     "59.172.112.202", # real-time 10s decode took 20.86s with expired segment skips
+    "go.kdsvip.top",  # lacks .m3u8 causing MyTVLite ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+    "sagrad.org",     # resolves to blacklisted US IP 204.12.221.218
     "liveplay-srs.voc.com.cn",
     "live.metshop.top",
     "www.goodiptv.club",
@@ -643,6 +645,9 @@ def probe_stream(url: str) -> dict | None:
         emit_url = url
         if url.startswith("http://45.192.97.170:8880/play/") and resolved_final.startswith("http://shangyan-livod-cdn.cmsrict.com/"):
             emit_url = resolved_final
+        # MyTVLite PlayerActivity.java:639 requires ".m3u8" in HLS URLs to select HlsMediaSource
+        if is_hls and ".m3u8" not in emit_url.lower():
+            return None
         host = (urlsplit(url).hostname or "").lower()
         final_host = (urlsplit(resolved_final).hostname or "").lower()
         penalty = SLOW_PENALTY_HOSTS.get(host, 1.0)
@@ -781,6 +786,9 @@ def fetch_douban_subjects(media_type: str, tag: str, type_id: int, type_name: st
         return []
 
 
+SKIP_VOD_RE = re.compile(r"(福利|伦理|成人|解说|预告|短剧|资讯|体育)")
+
+
 def match_vod_item(cand: dict, search_apis: list[tuple[str, str]]) -> dict | None:
     title = cand["title"]
     norm_t = clean_title(title)
@@ -797,15 +805,19 @@ def match_vod_item(cand: dict, search_apis: list[tuple[str, str]]) -> dict | Non
                     vname = (it.get("vod_name") or "").strip()
                     vpic = (it.get("vod_pic") or "").strip()
                     vplay = (it.get("vod_play_url") or "").strip()
+                    tname = (it.get("type_name") or "").strip()
                     if not vpic.startswith("http") or "doubanio.com" in vpic.lower():
                         continue
                     if ".m3u8" not in vplay.lower():
+                        continue
+                    if SKIP_VOD_RE.search(tname) or SKIP_VOD_RE.search(vname):
                         continue
                     norm_v = clean_title(vname)
                     if norm_v == norm_t:
                         best = it
                         break
-                    if best is None and norm_t in norm_v and len(norm_v) - len(norm_t) <= 4:
+                    # For short titles (<= 2 chars), require exact match to avoid junk collisions (e.g. "墨")
+                    if len(norm_t) > 2 and best is None and norm_t in norm_v and len(norm_v) - len(norm_t) <= 4:
                         best = it
                 if best is not None:
                     rate = cand["rate"]
@@ -827,8 +839,39 @@ def match_vod_item(cand: dict, search_apis: list[tuple[str, str]]) -> dict | Non
     return None
 
 
-def build_douban_home(healthy_vod: list[dict]) -> list[dict]:
-    preferred_names = ["金鹰采集", "红牛采集", "魔都采集"]
+def _number_vod_items(items: list[dict]) -> list[dict]:
+    return [
+        {
+            "vod_id": str(idx),
+            "vod_name": it["vod_name"],
+            "type_id": it["type_id"],
+            "type_name": it["type_name"],
+            "vod_pic": it["vod_pic"],
+            "vod_remarks": it["vod_remarks"],
+        }
+        for idx, it in enumerate(items, 1)
+    ]
+
+
+def _write_vod_shelf(filename: str, type_classes: list[dict], items: list[dict]) -> None:
+    numbered = _number_vod_items(items)
+    doc = {
+        "code": 1,
+        "msg": "数据列表",
+        "page": 1,
+        "pagecount": 1,
+        "limit": max(len(numbered), 20),
+        "total": len(numbered),
+        "class": type_classes,
+        "list": numbered,
+    }
+    (OUT_DIR / filename).write_text(
+        json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def build_douban_shelves(healthy_vod: list[dict]) -> dict[str, list[dict]]:
+    preferred_names = ["金鹰采集", "红牛采集", "魔都采集", "虎牙采集", "光速采集"]
     search_apis: list[tuple[str, str]] = []
     by_name = {v["name"]: v["api"] for v in healthy_vod}
     for n in preferred_names:
@@ -836,75 +879,115 @@ def build_douban_home(healthy_vod: list[dict]) -> list[dict]:
             search_apis.append((n, by_name[n]))
     for v in healthy_vod:
         pair = (v["name"], v["api"])
-        if pair not in search_apis and len(search_apis) < 3:
+        if pair not in search_apis and len(search_apis) < 4:
             search_apis.append(pair)
+    search_apis = search_apis[:4]
     if not search_apis:
-        return []
+        return {"drama": [], "movie": [], "top_movie": [], "variety": [], "home": []}
 
+    # Parallel Douban category queries (type_id: 1=热播新剧, 2=最新电影, 3=高分电影, 4=热播综艺)
     queries = [
-        ("tv", "国产剧", 1, "热门国产剧", 16),
-        ("movie", "热门", 2, "热门电影", 12),
-        ("tv", "热门", 1, "热门国产剧", 12),
-        ("tv", "综艺", 3, "热门综艺", 8),
+        ("tv", "国产剧", 1, "热播新剧", 30),
+        ("tv", "热门", 1, "热播新剧", 25),
+        ("tv", "港剧", 1, "热播新剧", 10),
+        ("movie", "热门", 2, "最新电影", 30),
+        ("movie", "最新", 2, "最新电影", 25),
+        ("movie", "豆瓣高分", 3, "高分电影", 30),
+        ("movie", "喜剧", 3, "高分电影", 15),
+        ("movie", "动作", 3, "高分电影", 15),
+        ("tv", "综艺", 4, "热播综艺", 25),
     ]
-    raw_cands: list[dict] = []
-    seen_titles: set[str] = set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+    raw_by_bucket: dict[int, list[dict]] = {1: [], 2: [], 3: [], 4: []}
+    seen_per_bucket: dict[int, set[str]] = {1: set(), 2: set(), 3: set(), 4: set()}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
         for batch in ex.map(lambda q: fetch_douban_subjects(*q), queries):
             for it in batch:
+                tid = it["type_id"]
                 nt = clean_title(it["title"])
-                if nt and nt not in seen_titles:
-                    seen_titles.add(nt)
-                    raw_cands.append(it)
+                if nt and nt not in seen_per_bucket[tid]:
+                    seen_per_bucket[tid].add(nt)
+                    raw_by_bucket[tid].append(it)
 
-    print(f"Douban fetched {len(raw_cands)} unique trending candidates; matching against {[x[0] for x in search_apis]}...")
-    matched_by_type: dict[int, list[dict]] = {1: [], 2: [], 3: []}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-        for res in ex.map(lambda c: match_vod_item(c, search_apis), raw_cands):
+    all_cands = [it for tid in (1, 2, 3, 4) for it in raw_by_bucket[tid]]
+    # Deduplicate search calls for identical titles across buckets (e.g. movie in both 2 and 3)
+    unique_titles: dict[str, dict] = {}
+    for c in all_cands:
+        nt = clean_title(c["title"])
+        if nt not in unique_titles:
+            unique_titles[nt] = c
+
+    print(f"Douban fetched {len(unique_titles)} unique titles across 4 shelves; matching against {[x[0] for x in search_apis]}...")
+    matched_map: dict[str, dict] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+        items_list = list(unique_titles.items())
+        for (nt, _), res in zip(items_list, ex.map(lambda kv: match_vod_item(kv[1], search_apis), items_list)):
             if res is not None:
-                matched_by_type[res["type_id"]].append(res)
+                matched_map[nt] = res
 
-    print(f"  Matched playable: drama={len(matched_by_type[1])}, movie={len(matched_by_type[2])}, variety={len(matched_by_type[3])}")
+    def collect_bucket(tid: int, type_name: str, limit: int, exclude: set[str] | None = None) -> list[dict]:
+        out: list[dict] = []
+        used: set[str] = set()
+        for c in raw_by_bucket[tid]:
+            nt = clean_title(c["title"])
+            if nt in used or (exclude and nt in exclude):
+                continue
+            m = matched_map.get(nt)
+            if m is None:
+                continue
+            used.add(nt)
+            item = dict(m)
+            item["type_id"] = tid
+            item["type_name"] = type_name
+            out.append(item)
+            if len(out) >= limit:
+                break
+        return out
 
-    # Interleave: up to 10 dramas, 7 movies, 3 variety; backfill up to 20 from leftovers
-    selected: list[dict] = []
-    used_names: set[str] = set()
-    for tid, quota in ((1, 10), (2, 7), (3, 3)):
-        for it in matched_by_type[tid][:quota]:
-            selected.append(it)
-            used_names.add(clean_title(it["vod_name"]))
-    for tid in (1, 2, 3):
-        for it in matched_by_type[tid]:
-            if len(selected) >= 20:
+    vod_drama = collect_bucket(1, "热播新剧", 30)
+    vod_movie = collect_bucket(2, "最新电影", 30)
+    movie_seen = {clean_title(x["vod_name"]) for x in vod_movie}
+    vod_top_movie = collect_bucket(3, "高分电影", 30, exclude=movie_seen)
+    if len(vod_top_movie) < 15:
+        vod_top_movie = collect_bucket(3, "高分电影", 30)
+    vod_variety = collect_bucket(4, "热播综艺", 20)
+
+    print(f"  Matched shelves: drama={len(vod_drama)}, movie={len(vod_movie)}, top_movie={len(vod_top_movie)}, variety={len(vod_variety)}")
+
+    # Interleave homepage: up to 20 drama + 16 movie + 4 variety = 40 items (deduplicated)
+    home: list[dict] = []
+    home_seen: set[str] = set()
+    d_list, m_list, v_list = vod_drama[:20], vod_movie[:16], vod_variety[:4]
+    i = 0
+    while len(home) < 40 and (i < len(d_list) or i < len(m_list) or i < len(v_list)):
+        if i < len(d_list):
+            nt = clean_title(d_list[i]["vod_name"])
+            if nt not in home_seen:
+                home.append(d_list[i])
+                home_seen.add(nt)
+        if i < len(m_list) and len(home) < 40:
+            nt = clean_title(m_list[i]["vod_name"])
+            if nt not in home_seen:
+                home.append(m_list[i])
+                home_seen.add(nt)
+        if i % 4 == 3 and (i // 4) < len(v_list) and len(home) < 40:
+            nt = clean_title(v_list[i // 4]["vod_name"])
+            if nt not in home_seen:
+                home.append(v_list[i // 4])
+                home_seen.add(nt)
+        i += 1
+    for pool in (vod_drama, vod_movie, vod_top_movie, vod_variety):
+        for it in pool:
+            if len(home) >= 40:
                 break
             nt = clean_title(it["vod_name"])
-            if nt not in used_names:
-                selected.append(it)
-                used_names.add(nt)
-
-    # Interleave dramas & movies visually for the homepage wall
-    dramas = [x for x in selected if x["type_id"] == 1]
-    movies = [x for x in selected if x["type_id"] == 2]
-    variety = [x for x in selected if x["type_id"] == 3]
-    interleaved: list[dict] = []
-    i = 0
-    while len(interleaved) < len(selected) and (i < len(dramas) or i < len(movies) or i < len(variety)):
-        if i < len(dramas):
-            interleaved.append(dramas[i])
-        if i < len(movies):
-            interleaved.append(movies[i])
-        if i % 3 == 2 and (i // 3) < len(variety):
-            interleaved.append(variety[i // 3])
-        i += 1
-    for v in variety:
-        if v not in interleaved:
-            interleaved.append(v)
+            if nt not in home_seen:
+                home.append(it)
+                home_seen.add(nt)
 
     # Fallback if Douban unreachable or < 5 playable matches
-    if len(interleaved) < 5:
+    if len(home) < 5:
         print("  Douban matches < 5; falling back to latest non-junk posters from VOD APIs...")
-        skip_re = re.compile(r"(福利|伦理|成人|解说|预告|短剧|资讯|体育)")
-        interleaved = []
+        home = []
         seen_fb: set[str] = set()
         for site_name, api in search_apis:
             try:
@@ -918,78 +1001,78 @@ def build_douban_home(healthy_vod: list[dict]) -> list[dict]:
                         tname = (it.get("type_name") or "").strip()
                         if not vname or not vpic.startswith("http") or "doubanio.com" in vpic.lower():
                             continue
-                        if skip_re.search(tname) or skip_re.search(vname):
+                        if SKIP_VOD_RE.search(tname) or SKIP_VOD_RE.search(vname):
                             continue
                         nt = clean_title(vname)
                         if nt in seen_fb:
                             continue
                         seen_fb.add(nt)
-                        interleaved.append(
+                        home.append(
                             {
                                 "vod_name": vname,
                                 "type_id": 1,
-                                "type_name": "热门国产剧",
+                                "type_name": "热播新剧",
                                 "vod_pic": vpic,
                                 "vod_remarks": (it.get("vod_remarks") or site_name)[:16],
                             }
                         )
-                        if len(interleaved) >= 20:
+                        if len(home) >= 40:
                             break
             except Exception:
                 continue
-            if len(interleaved) >= 20:
+            if len(home) >= 40:
                 break
 
-    final_items = []
-    for idx, it in enumerate(interleaved[:20], 1):
-        final_items.append(
-            {
-                "vod_id": str(idx),
-                "vod_name": it["vod_name"],
-                "type_id": it["type_id"],
-                "type_name": it["type_name"],
-                "vod_pic": it["vod_pic"],
-                "vod_remarks": it["vod_remarks"],
-            }
-        )
-    return final_items
+    return {
+        "home": home,
+        "drama": vod_drama,
+        "movie": vod_movie,
+        "top_movie": vod_top_movie,
+        "variety": vod_variety,
+    }
 
 
 def write_vod_outputs(healthy_vod: list[dict], live_base_url: str) -> list[dict]:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    douban_items = build_douban_home(healthy_vod)
-    douban_doc = {
-        "code": 1,
-        "msg": "数据列表",
-        "page": 1,
-        "pagecount": 1,
-        "limit": 20,
-        "total": len(douban_items),
-        "class": [
-            {"type_id": 1, "type_name": "热门国产剧"},
-            {"type_id": 2, "type_name": "热门电影"},
-            {"type_id": 3, "type_name": "热门综艺"},
+    shelves = build_douban_shelves(healthy_vod)
+
+    _write_vod_shelf(
+        "douban_home.json",
+        [
+            {"type_id": 1, "type_name": "热播新剧"},
+            {"type_id": 2, "type_name": "最新电影"},
+            {"type_id": 3, "type_name": "高分电影"},
+            {"type_id": 4, "type_name": "热播综艺"},
         ],
-        "list": douban_items,
-    }
-    (OUT_DIR / "douban_home.json").write_text(
-        json.dumps(douban_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        shelves["home"],
     )
+    _write_vod_shelf("vod_drama.json", [{"type_id": 1, "type_name": "热播新剧"}], shelves["drama"])
+    _write_vod_shelf("vod_movie.json", [{"type_id": 2, "type_name": "最新电影"}], shelves["movie"])
+    _write_vod_shelf("vod_top_movie.json", [{"type_id": 3, "type_name": "高分电影"}], shelves["top_movie"])
+    _write_vod_shelf("vod_variety.json", [{"type_id": 4, "type_name": "热播综艺"}], shelves["variety"])
 
     sites: list[dict] = []
-    if len(douban_items) >= 5:
-        sites.append(
-            {
-                "key": "douban_hot",
-                "name": "🔥热门网剧电影榜",
-                "type": 1,
-                "api": f"{live_base_url}/douban_home.json",
-                "searchable": 0,
-                "quickSearch": 0,
-                "filter": 0,
-                "indexs": 1,
-            }
-        )
+    shelf_defs = [
+        ("douban_hot", "🔥今日热播新剧新片", "douban_home.json", shelves["home"]),
+        ("vod_drama", "📺热播新剧榜", "vod_drama.json", shelves["drama"]),
+        ("vod_movie", "🎬最新热门电影", "vod_movie.json", shelves["movie"]),
+        ("vod_top_movie", "⭐豆瓣高分大片", "vod_top_movie.json", shelves["top_movie"]),
+        ("vod_variety", "🎭热播综艺榜", "vod_variety.json", shelves["variety"]),
+    ]
+    for key, name, fname, items in shelf_defs:
+        if len(items) >= 5:
+            sites.append(
+                {
+                    "key": key,
+                    "name": name,
+                    "type": 1,
+                    "api": f"{live_base_url}/{fname}",
+                    "searchable": 0,
+                    "quickSearch": 0,
+                    "filter": 0,
+                    "indexs": 1,
+                }
+            )
     for i, v in enumerate(healthy_vod, 1):
         sites.append(
             {
@@ -1015,7 +1098,7 @@ def write_vod_outputs(healthy_vod: list[dict], live_base_url: str) -> list[dict]
     cfg_text = json.dumps(kitkat_cfg, ensure_ascii=False, indent=2) + "\n"
     (OUT_DIR / "kitkat_all.json").write_text(cfg_text, encoding="utf-8")
     (OUT_DIR / "kitkat_vod.json").write_text(cfg_text, encoding="utf-8")
-    return douban_items
+    return _number_vod_items(shelves["home"])
 
 
 def main() -> None:

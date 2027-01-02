@@ -23,12 +23,12 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add out/kitkat_all.json out/kitkat_vod.json out/douban_home.json
+          git add out/kitkat_all.json out/kitkat_vod.json out/douban_home.json out/vod_drama.json out/vod_movie.json out/vod_top_movie.json out/vod_variety.json
           git diff --cached --quiet || git commit -m "chore: refresh VOD & Douban poster wall"
           git push
       - name: Purge jsDelivr CDN cache for VOD files
         run: |
-          for f in kitkat_all.json kitkat_vod.json douban_home.json; do
+          for f in kitkat_all.json kitkat_vod.json douban_home.json vod_drama.json vod_movie.json vod_top_movie.json vod_variety.json; do
             curl -fsS --max-time 15 "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/out/${f}" || true
             echo ""
           done

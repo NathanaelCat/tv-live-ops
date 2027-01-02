@@ -1,0 +1,256 @@
+{
+  "code": 1,
+  "msg": "数据列表",
+  "page": 1,
+  "pagecount": 1,
+  "limit": 30,
+  "total": 30,
+  "class": [
+    {
+      "type_id": 1,
+      "type_name": "热播新剧"
+    }
+  ],
+  "list": [
+    {
+      "vod_id": "1",
+      "vod_name": "美顺与长生",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/f940923eb2f251c06685c2088c12ee4d.jpg",
+      "vod_remarks": "第12集"
+    },
+    {
+      "vod_id": "2",
+      "vod_name": "我们生活在南京",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/fd73a4ee1e2ea23b9769eeb04809c0d4.jpg",
+      "vod_remarks": "第05集"
+    },
+    {
+      "vod_id": "3",
+      "vod_name": "明日乐园",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/55f00832d93173adfd7bc66778f0a16f.jpg",
+      "vod_remarks": "第14集"
+    },
+    {
+      "vod_id": "4",
+      "vod_name": "紫色大丽花",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/b955f93d846d46cb2818512bd777c316.jpg",
+      "vod_remarks": "第12集已完结"
+    },
+    {
+      "vod_id": "5",
+      "vod_name": "心诉",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/3a0d7430f1055b8bdc3737d8bd573487.jpg",
+      "vod_remarks": "第30集已完结"
+    },
+    {
+      "vod_id": "6",
+      "vod_name": "向野的我们",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/baa24164444ed85500bb0dcca2bf6118.jpg",
+      "vod_remarks": "第2期下"
+    },
+    {
+      "vod_id": "7",
+      "vod_name": "新聊斋",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/bafd3408e33ff84eb3445f1f57d94443.jpg",
+      "vod_remarks": "第35集"
+    },
+    {
+      "vod_id": "8",
+      "vod_name": "喜人奇妙夜3",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://www.mdzypic.com/upload/vod/20261206-1/e4ad768e9b0c22e5fed65937e3b17ce5.webp",
+      "vod_remarks": "豆瓣6.9 · 更新至20270102期"
+    },
+    {
+      "vod_id": "9",
+      "vod_name": "士兵荣耀",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/8f4fc8517ef09b9d95ccec061c993177.jpg",
+      "vod_remarks": "第10集"
+    },
+    {
+      "vod_id": "10",
+      "vod_name": "后会友期",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/a1f0d627837e3930857ed8f98618ad30.jpg",
+      "vod_remarks": "豆瓣8.1 · 沉浸版第12期下"
+    },
+    {
+      "vod_id": "11",
+      "vod_name": "现在就出发 第四季",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/922754ecc14380fcfa4ff0635d066912.jpg",
+      "vod_remarks": "豆瓣8.0 · 名场面特辑"
+    },
+    {
+      "vod_id": "12",
+      "vod_name": "芳名三九",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/6ef0a96f067b4080a8b0db4679612a4c.jpg",
+      "vod_remarks": "第04集"
+    },
+    {
+      "vod_id": "13",
+      "vod_name": "蒸蒸日上",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/d2c3aa1eae532ba593b91fb127823e95.jpg",
+      "vod_remarks": "豆瓣7.9 · 第22集已完结"
+    },
+    {
+      "vod_id": "14",
+      "vod_name": "伟大的长征",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/932878e1dc30bacd71f1a4245b8ba84b.jpg",
+      "vod_remarks": "豆瓣8.8 · 第60集已完结"
+    },
+    {
+      "vod_id": "15",
+      "vod_name": "云初令",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/d4185ed16b305c2b003b16a2fae60ad9.jpg",
+      "vod_remarks": "豆瓣6.3 · 第24集已完结"
+    },
+    {
+      "vod_id": "16",
+      "vod_name": "小城良方",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/d6cb92c82f82f5234fac99f025937ef4.jpg",
+      "vod_remarks": "豆瓣8.1 · 第29集已完结"
+    },
+    {
+      "vod_id": "17",
+      "vod_name": "两京十五日",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/48f894f5f6e03745f5b928a3a3216b4c.jpg",
+      "vod_remarks": "豆瓣6.5 · 第26集已完结"
+    },
+    {
+      "vod_id": "18",
+      "vod_name": "今天是太阳雨",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/e59ef93f73c9af5a7eff3a15f0c1b0b5.jpg",
+      "vod_remarks": "豆瓣7.9 · 第24集已完结"
+    },
+    {
+      "vod_id": "19",
+      "vod_name": "广州风云",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/67442cbeff9520f49ba83442f4a9de5c.jpg",
+      "vod_remarks": "第36集已完结"
+    },
+    {
+      "vod_id": "20",
+      "vod_name": "隐瞒之事",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/ce4268e0883a2195816b7f387f8d081a.jpg",
+      "vod_remarks": "第24集已完结"
+    },
+    {
+      "vod_id": "21",
+      "vod_name": "主角",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/a893258663e385c4c80dcf666a51df27.jpg",
+      "vod_remarks": "豆瓣8.2 · 第48集已完结"
+    },
+    {
+      "vod_id": "22",
+      "vod_name": "反人类暴行",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/327c6762ff523b24144fc1b06b9b84c3.jpg",
+      "vod_remarks": "豆瓣9.0 · 第20集完结"
+    },
+    {
+      "vod_id": "23",
+      "vod_name": "请原地结婚",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/709f74cf9721328e98be6f216e8a05a8.jpg",
+      "vod_remarks": "花絮特辑"
+    },
+    {
+      "vod_id": "24",
+      "vod_name": "太平年",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/3d653d32337a2b37a73ada79408db0c5.jpg",
+      "vod_remarks": "豆瓣8.8 · 第48集已完结"
+    },
+    {
+      "vod_id": "25",
+      "vod_name": "低智商犯罪",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/324a87b636d22a941ed7eb4a3cf30ab5.jpg",
+      "vod_remarks": "豆瓣8.2 · 第24集已完结"
+    },
+    {
+      "vod_id": "26",
+      "vod_name": "兰香如故",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/ea1f901d18c2ec1083053ba1e243c737.jpg",
+      "vod_remarks": "豆瓣7.6 · 第47集已完结"
+    },
+    {
+      "vod_id": "27",
+      "vod_name": "大王别慌张2",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/cefde096f02490513c478cb3336bd73a.jpg",
+      "vod_remarks": "第27集已完结"
+    },
+    {
+      "vod_id": "28",
+      "vod_name": "今天好好吃",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/4ac745955b6899abd58190f970914e8a.jpg",
+      "vod_remarks": "第1期加更"
+    },
+    {
+      "vod_id": "29",
+      "vod_name": "疾风劲草",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/4dcb48f9f1d2ffe3e8996f80d10507bb.jpg",
+      "vod_remarks": "豆瓣6.6 · 第12集已完结"
+    },
+    {
+      "vod_id": "30",
+      "vod_name": "雪中悍刀行",
+      "type_id": 1,
+      "type_name": "热播新剧",
+      "vod_pic": "https://image.jinyingimg.com/cover/ded081857239b7e19f7b4abceea651d3.jpg",
+      "vod_remarks": "第06集"
+    }
+  ]
+}

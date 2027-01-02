@@ -2,9 +2,49 @@
   "sites": [
     {
       "key": "douban_hot",
-      "name": "🔥热门网剧电影榜",
+      "name": "🔥今日热播新剧新片",
       "type": 1,
       "api": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/douban_home.json",
+      "searchable": 0,
+      "quickSearch": 0,
+      "filter": 0,
+      "indexs": 1
+    },
+    {
+      "key": "vod_drama",
+      "name": "📺热播新剧榜",
+      "type": 1,
+      "api": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/vod_drama.json",
+      "searchable": 0,
+      "quickSearch": 0,
+      "filter": 0,
+      "indexs": 1
+    },
+    {
+      "key": "vod_movie",
+      "name": "🎬最新热门电影",
+      "type": 1,
+      "api": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/vod_movie.json",
+      "searchable": 0,
+      "quickSearch": 0,
+      "filter": 0,
+      "indexs": 1
+    },
+    {
+      "key": "vod_top_movie",
+      "name": "⭐豆瓣高分大片",
+      "type": 1,
+      "api": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/vod_top_movie.json",
+      "searchable": 0,
+      "quickSearch": 0,
+      "filter": 0,
+      "indexs": 1
+    },
+    {
+      "key": "vod_variety",
+      "name": "🎭热播综艺榜",
+      "type": 1,
+      "api": "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out/vod_variety.json",
       "searchable": 0,
       "quickSearch": 0,
       "filter": 0,
@@ -48,18 +88,18 @@
     },
     {
       "key": "s5",
-      "name": "速播采集",
+      "name": "豪华采集",
       "type": 1,
-      "api": "https://subocj.com/api.php/provide/vod/",
+      "api": "https://www.haohuazy.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
     },
     {
       "key": "s6",
-      "name": "豪华采集",
+      "name": "如意采集",
       "type": 1,
-      "api": "https://www.haohuazy.com/api.php/provide/vod/",
+      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
@@ -75,18 +115,18 @@
     },
     {
       "key": "s8",
-      "name": "巨量采集",
+      "name": "速播采集",
       "type": 1,
-      "api": "https://api.juliang.live/api/provide/vod/",
+      "api": "https://subocj.com/api.php/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
     },
     {
       "key": "s9",
-      "name": "如意采集",
+      "name": "巨量采集",
       "type": 1,
-      "api": "https://cj.rycjapi.com/api.php/provide/vod/",
+      "api": "https://api.juliang.live/api/provide/vod/",
       "searchable": 1,
       "quickSearch": 1,
       "filter": 1
