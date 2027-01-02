@@ -98,22 +98,19 @@ ADULT_SPAM_RE = re.compile(
 GROUP_ORDER = [
     "央视频道",
     "卫视频道",
-    "山西本地",
-    "精选纪实少儿",
+    "纪实与少儿",
 ]
 
 MAX_LINES_PER_GROUP = {
     "央视频道": 5,
     "卫视频道": 5,
-    "山西本地": 3,
-    "精选纪实少儿": 3,
+    "纪实与少儿": 3,
 }
 
 MAX_CANDIDATES_PER_CH = {
     "央视频道": 120,
     "卫视频道": 60,
-    "山西本地": 25,
-    "精选纪实少儿": 30,
+    "纪实与少儿": 30,
 }
 
 GROUP_MAX_CHANNELS: dict[str, int] = {}
@@ -122,10 +119,8 @@ CCTV_ALLOWED = {f"CCTV-{i}" for i in range(1, 18)} | {"CCTV-5+"}
 
 CURATED_EXTRA_SET = {
     "北京纪实",
-    "之江纪录",
     "卡酷少儿",
     "金鹰卡通",
-    "浙江少儿",
 }
 
 MOVIE_OFFICIAL_SET = {
@@ -186,15 +181,7 @@ SATELLITE_PRIORITY = [
     "云南卫视",
     "贵州卫视",
     "广西卫视",
-    "陕西卫视",
-    "甘肃卫视",
-    "宁夏卫视",
-    "青海卫视",
-    "新疆卫视",
-    "西藏卫视",
-    "内蒙古卫视",
     "海南卫视",
-    "兵团卫视",
 ]
 SATELLITE_SET = set(SATELLITE_PRIORITY)
 SATELLITE_RANK = {name: i for i, name in enumerate(SATELLITE_PRIORITY)}
@@ -431,10 +418,8 @@ def classify_group(name: str, orig_group: str = "") -> str | None:
         return "央视频道"
     if name in SATELLITE_SET:
         return "卫视频道"
-    if SHANXI_RE.search(name):
-        return "山西本地"
     if name in CURATED_EXTRA_SET:
-        return "精选纪实少儿"
+        return "纪实与少儿"
     return None
 
 
@@ -1252,7 +1237,7 @@ def main() -> None:
             cmd_p = [
                 "ffprobe", "-v", "error", "-user_agent", UA,
                 "-analyzeduration", "4000000", "-probesize", "2000000",
-                "-show_entries", "stream=codec_type,codec_name,level,width,height,has_b_frames,channels",
+                "-show_entries", "stream=codec_type,codec_name,level,width,height,has_b_frames,r_frame_rate,channels",
                 "-of", "json", u,
             ]
             p = subprocess.run(cmd_p, capture_output=True, text=True, timeout=7)
@@ -1268,6 +1253,12 @@ def main() -> None:
             w = v.get("width") or 0
             h = v.get("height") or 0
             bf = v.get("has_b_frames")
+            rfr = v.get("r_frame_rate") or "25/1"
+            try:
+                num, den = (rfr.split("/", 1) + ["1"])[:2]
+                fps = float(num) / max(float(den), 1.0)
+            except Exception:
+                fps = 25.0
             acodec = (a.get("codec_name") or "").lower()
             ach = a.get("channels") or 0
             if vcodec != "h264" or w <= 0 or w > 1920:
@@ -1297,9 +1288,18 @@ def main() -> None:
             mult = 1.25 if acodec == "aac" else (0.6 if acodec == "mp2" else 0.9)
             if bf == 0:
                 mult *= 1.15
+            if w >= 1920:
+                mult *= 2.0
+            elif w >= 1280:
+                mult *= 1.4
+            else:
+                mult *= 0.5
+            if fps > 35:
+                mult *= 0.35
             return u, True, {
                 "vcodec": vcodec,
                 "res": f"{w}x{h}",
+                "fps": round(fps, 1),
                 "level": lvl,
                 "b_frames": bf,
                 "acodec": acodec,
