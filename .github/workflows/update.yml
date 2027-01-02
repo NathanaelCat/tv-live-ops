@@ -1,34 +1,34 @@
-name: Update TV Live and VOD Config
+name: Update VOD Poster Wall and APIs
 
 on:
   schedule:
-    - cron: "0 22 * * *"  # 每天北京时间 06:00 自动测活与排序
+    - cron: "0 22 * * *"  # 每天北京时间 06:00 仅刷新点播与豆瓣热播榜（禁止海外机房覆写国内直播源）
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  check-and-publish:
+  refresh-vod:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python check_sources.py
+      - run: python check_sources.py --vod-only
         env:
           LIVE_BASE_URL: https://fastly.jsdelivr.net/gh/${{ github.repository }}@main/out
-      - name: Commit updated playlists
+      - name: Commit updated VOD configs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add out/master_live.m3u out/kitkat_all.json out/kitkat_vod.json out/douban_home.json out/status.json
-          git diff --cached --quiet || git commit -m "chore: refresh live & VOD rankings"
+          git add out/kitkat_all.json out/kitkat_vod.json out/douban_home.json
+          git diff --cached --quiet || git commit -m "chore: refresh VOD & Douban poster wall"
           git push
-      - name: Purge jsDelivr CDN cache
+      - name: Purge jsDelivr CDN cache for VOD files
         run: |
-          for f in master_live.m3u kitkat_all.json kitkat_vod.json douban_home.json status.json; do
+          for f in kitkat_all.json kitkat_vod.json douban_home.json; do
             curl -fsS --max-time 15 "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/out/${f}" || true
             echo ""
           done

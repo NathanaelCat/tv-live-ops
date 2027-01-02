@@ -15,7 +15,9 @@ import concurrent.futures
 import json
 import os
 import re
+import shutil
 import ssl
+import subprocess
 import sys
 import time
 import urllib.request
@@ -39,11 +41,18 @@ BLACKLIST_HOSTS = {
     "204.12.221.218",
     "69.30.245.50",
     "173.208.212.130",
+    "173.208.234.146",  # US relay (fast on GitHub Actions, poor in China)
     "198.204.228.26",
+    "198.204.240.250",  # US relay
+    "104.152.209.49",   # US relay
     "192.151.150.154",
     "120.237.39.10",  # mislabeled hotel IPTV (plays 御猫传 on CCTV-1)
     "t.061899.xyz",   # redirects to static jsDelivr test clips
     "8.138.7.223",    # off-by-one mislabeled CCTV playlist (00001=CCTV-3, 00002=CCTV-4)
+    "58.210.97.102",  # :1234 migu redirect (High@L5.1 + 2 B-frames + client_ip token)
+    "www.ikerobot.com",
+    "116.52.173.24",
+    "59.172.112.202", # real-time 10s decode took 20.86s with expired segment skips
     "liveplay-srs.voc.com.cn",
     "live.metshop.top",
     "www.goodiptv.club",
@@ -69,7 +78,6 @@ PREFERRED_HOSTS = (
     "hebtv.com",
     "bestv.cn",
     "45.192.97.170",
-    "59.172.112.202",
     "121.57.88.206",
     "183.129.255.66",
     "sxmty.com",
@@ -77,6 +85,8 @@ PREFERRED_HOSTS = (
 
 SLOW_PENALTY_HOSTS = {
     "gmxw.7766.org": 0.25,
+    "go.kdsvip.top": 0.35,  # frequently redirects to High@L5.1 / HEVC migu streams
+    "live.264788.xyz": 0.35,
 }
 
 ADULT_SPAM_RE = re.compile(
@@ -641,13 +651,21 @@ def probe_stream(url: str) -> dict | None:
                 speed = (len(data) / 1024.0) / elapsed
 
         host = (urlsplit(url).hostname or "").lower()
+        final_host = (urlsplit(playlist_url or url).hostname or "").lower()
         penalty = SLOW_PENALTY_HOSTS.get(host, 1.0)
+        if "miguvideo.com" in final_host or "live.264788.xyz" in final_host:
+            penalty *= 0.25
+        if urlsplit(url).port == 1234:
+            penalty *= 0.25
+        if any(final_host == p or final_host.endswith("." + p) for p in ("cmsrict.com", "cztv.com", "hebtv.com", "bestv.cn")):
+            penalty *= 3.0
         low_url = url.lower()
         if any(k in low_url for k in ("2160p", "4k", "uhd", "hevc", "h265")):
             penalty *= 0.15
         http_bonus = 1.05 if url.startswith("http://") else 1.0
         return {
             "url": url,
+            "final_url": playlist_url or url,
             "bytes": len(data),
             "speed_kbps": round(speed, 1),
             "score": round(speed * penalty * http_bonus, 1),
@@ -1193,6 +1211,55 @@ def main() -> None:
         with concurrent.futures.ThreadPoolExecutor(max_workers=9) as ex:
             vod_results = list(ex.map(lambda item: probe_vod(item[0], item[1]), vod_feeds))
 
+    # 3c. Hardware-decode gate via ffprobe for Android 4.4.4 (reject HEVC, H.264 level > 4.1, empty video)
+    hw_rejected = 0
+    if shutil.which("ffprobe"):
+        hw_urls: list[str] = []
+        seen_hw: set[str] = set()
+        for u, res in url_results.items():
+            if u in seen_hw:
+                continue
+            if any(grp == "央视频道" or (grp == "卫视频道" and ch == "山西卫视") for grp, ch in probe_targets[u]):
+                seen_hw.add(u)
+                hw_urls.append(u)
+
+        def ffprobe_hw_check(u: str) -> tuple[str, bool, str]:
+            try:
+                cmd = [
+                    "ffprobe", "-v", "error", "-user_agent", UA,
+                    "-analyzeduration", "3000000", "-probesize", "1500000",
+                    "-select_streams", "v:0",
+                    "-show_entries", "stream=codec_name,level,has_b_frames,width,height",
+                    "-of", "json", u,
+                ]
+                p = subprocess.run(cmd, capture_output=True, text=True, timeout=6)
+                if p.returncode != 0:
+                    return u, True, "ffprobe_err_keep"
+                streams = (json.loads(p.stdout) or {}).get("streams") or []
+                if not streams:
+                    return u, False, "no_video"
+                st = streams[0]
+                codec = (st.get("codec_name") or "").lower()
+                lvl = st.get("level")
+                w = st.get("width") or 0
+                if not codec or w == 0:
+                    return u, False, "empty_video"
+                if codec in ("hevc", "h265", "av1", "vp9"):
+                    return u, False, f"codec={codec}"
+                if codec == "h264" and isinstance(lvl, int) and lvl > 41:
+                    return u, False, f"h264_L{lvl}"
+                return u, True, f"{codec}_L{lvl}_B{st.get('has_b_frames')}"
+            except Exception:
+                return u, True, "timeout_keep"
+
+        print(f"\nRunning parallel ffprobe HW-decode gate on {len(hw_urls)} core streams (reject HEVC / H.264 L>4.1 / no video)...")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
+            for u, ok, reason in ex.map(ffprobe_hw_check, hw_urls):
+                if not ok and u in url_results:
+                    hw_rejected += 1
+                    del url_results[u]
+        print(f"  Rejected {hw_rejected} HW-incompatible core streams.")
+
     # 4. Assemble per-channel verified streams
     grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
     ch_passed: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -1207,10 +1274,10 @@ def main() -> None:
             if key[0] != grp:
                 continue
             canon = key[1]
-            # Scheme-agnostic deduplication (http/https on same host/port/path/query)
+            # Scheme-agnostic deduplication on BOTH original URL and redirected final_url
             dedup: dict[tuple[str, int | None, str, str], dict] = {}
             for it in items:
-                skey = scheme_agnostic_key(it["url"])
+                skey = scheme_agnostic_key(it.get("final_url") or it["url"])
                 prev = dedup.get(skey)
                 if prev is None or it["score"] > prev["score"]:
                     dedup[skey] = it
@@ -1281,7 +1348,9 @@ def main() -> None:
                 m3u_lines.append(st["url"])
 
     master_m3u_path = OUT_DIR / "master_live.m3u"
-    master_m3u_path.write_text("\n".join(m3u_lines) + "\n", encoding="utf-8")
+    m3u_text = "\n".join(m3u_lines) + "\n"
+    master_m3u_path.write_text(m3u_text, encoding="utf-8")
+    (OUT_DIR / "master_live_cn.m3u").write_text(m3u_text, encoding="utf-8")
 
     douban_items = write_vod_outputs(healthy_vod, live_base_url)
 
