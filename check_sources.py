@@ -29,8 +29,14 @@ from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parent
 SOURCES_FILE = ROOT / "sources.txt"
 SEED_CORE_FILE = ROOT / "seed_core.m3u"
+PINNED_FILE = ROOT / "pinned_primary.json"
 OUT_DIR = ROOT / "out"
 UA = "okhttp/3.12.13"
+
+US_RELAY_PREFIXES = (
+    "173.208.", "198.204.", "104.152.", "204.12.",
+    "38.75.", "107.150.", "74.91.", "63.141.", "69.30.", "192.151.",
+)
 
 # Blacklisted fake-200 US IPs, mislabeled streams, and known ultra-slow hosts
 BLACKLIST_HOSTS = {
@@ -1104,6 +1110,7 @@ def write_vod_outputs(healthy_vod: list[dict], live_base_url: str) -> list[dict]
 def main() -> None:
     t_start = time.monotonic()
     vod_only = "--vod-only" in sys.argv
+    ci_live_backup = "--ci-live-backup" in sys.argv
     live_base_url = os.environ.get(
         "LIVE_BASE_URL",
         "https://fastly.jsdelivr.net/gh/NathanaelCat/tv-live-ops@main/out",
@@ -1351,7 +1358,9 @@ def main() -> None:
             if acodec not in ("aac", "mp2", "mp3") or ach not in (1, 2):
                 return u, False, {"reason": f"bad_a:{acodec}_{ach}ch"}
 
-            # Step B: 5s real ffmpeg decode (must exit 0, wall <= 6.5s, stderr error count == 0)
+            # Step B: 5s real ffmpeg decode — Two-tier gate:
+            #   Tier 1 (primary/ideal): errs == 0 and wall <= 6.5s
+            #   Tier 2 (failover backup): errs <= 5 and wall <= 7.5s (0.4x penalty)
             cmd_d = [
                 "ffmpeg", "-hide_banner", "-loglevel", "error",
                 "-user_agent", UA, "-rw_timeout", "5000000",
@@ -1363,10 +1372,12 @@ def main() -> None:
             errs = [ln.strip() for ln in (pd.stderr or "").splitlines() if ln.strip()]
             if pd.returncode != 0:
                 return u, False, {"reason": f"ffmpeg_rc={pd.returncode}"}
-            if wall > 6.5:
-                return u, False, {"reason": f"slow:{wall}s"}
-            if errs:
-                return u, False, {"reason": f"errs={len(errs)}"}
+            if len(errs) == 0 and wall <= 6.5:
+                tier = 1
+            elif len(errs) <= 5 and wall <= 7.5:
+                tier = 2
+            else:
+                return u, False, {"reason": f"errs={len(errs)}_wall={wall}s"}
 
             mult = 1.25 if acodec == "aac" else (0.6 if acodec == "mp2" else 0.9)
             if bf == 0:
@@ -1379,7 +1390,11 @@ def main() -> None:
                 mult *= 0.5
             if fps > 35:
                 mult *= 0.35
+            if tier == 2:
+                mult *= 0.4
             return u, True, {
+                "tier": tier,
+                "errs": len(errs),
                 "vcodec": vcodec,
                 "res": f"{w}x{h}",
                 "fps": round(fps, 1),
@@ -1440,19 +1455,60 @@ def main() -> None:
     else:
         print("\n[WARN] ffprobe/ffmpeg not found; skipping real decode gate!")
 
-    # Zero-tolerance emission: ONLY emit lines that passed real decode gate (when ffprobe/ffmpeg present)
+    # Load pinned primary #1 channels (never demoted by overseas CI runners unless explicit HTTP 404/410)
+    pinned_map: dict[tuple[str, str], str] = {}
+    pinned_order: list[tuple[str, str]] = []
+    if PINNED_FILE.exists():
+        for entry in json.loads(PINNED_FILE.read_text(encoding="utf-8")):
+            pkey = (entry["group"], entry["name"])
+            pinned_map[pkey] = entry["url"]
+            pinned_order.append(pkey)
+
+    def pinned_is_explicitly_dead(u: str) -> bool:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=5.0, context=SSL_CTX) as resp:
+                return resp.status in (404, 410)
+        except urllib.error.HTTPError as he:
+            return he.code in (404, 410)
+        except Exception:
+            # In overseas CI mode, never drop a pinned China CDN on timeout/geo-block
+            return False if ci_live_backup else False
+
+    # Emission: Pinned #1 primary + up to 3 independent-host verified failover backups (total max 4 lines per channel)
     grouped_channels: dict[str, list[dict]] = {g: [] for g in GROUP_ORDER}
+    all_keys: list[tuple[str, str]] = list(dict.fromkeys(list(pinned_order) + list(ch_ranked.keys())))
+    pinned_kept = 0
     for grp in GROUP_ORDER:
         grp_items: list[dict] = []
-        max_lines = MAX_LINES_PER_GROUP[grp]
-        for key, cand_list in ch_ranked.items():
+        for key in all_keys:
             if key[0] != grp:
                 continue
             canon = key[1]
-            verified: list[dict] = []
+            pinned_url = pinned_map.get(key)
+            cand_list = ch_ranked.get(key, [])
+
+            selected: list[dict] = []
+            used_hosts: set[str] = set()
+            used_keys: set[tuple[str, int | None, str, str]] = set()
+
+            if pinned_url and not pinned_is_explicitly_dead(pinned_url):
+                p_host = (urlsplit(pinned_url).hostname or "").lower()
+                p_res = next((it for it in cand_list if (it.get("emit_url") or it["url"]) == pinned_url), None)
+                p_spd = p_res["speed_kbps"] if p_res else 0.0
+                p_scr = p_res["score"] if p_res else 9999.0
+                selected.append({"url": pinned_url, "speed_kbps": p_spd, "score": p_scr, "pinned": True})
+                used_hosts.add(p_host)
+                used_keys.add(scheme_agnostic_key(pinned_url))
+                pinned_kept += 1
+
+            verified_backups: list[dict] = []
             for it in cand_list:
                 eu = it.get("emit_url") or it["url"]
-                if eu.startswith("https://"):
+                if not eu.startswith("http://") or ".m3u8" not in eu.lower():
+                    continue
+                b_host = (urlsplit(eu).hostname or "").lower()
+                if ci_live_backup and any(b_host.startswith(pref) for pref in US_RELAY_PREFIXES):
                     continue
                 if has_ff:
                     ok, meta = decode_cache.get(eu, (False, {}))
@@ -1462,15 +1518,29 @@ def main() -> None:
                     it_copy["url"] = eu
                     it_copy["score"] = round(it["score"] * meta["mult"], 1)
                     it_copy["decode_meta"] = meta
-                    verified.append(it_copy)
+                    verified_backups.append(it_copy)
                 else:
                     it_copy = dict(it)
                     it_copy["url"] = eu
-                    verified.append(it_copy)
-            if not verified:
+                    verified_backups.append(it_copy)
+
+            verified_backups.sort(key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
+            for b in verified_backups:
+                if len(selected) >= 4:
+                    break
+                b_host = (urlsplit(b["url"]).hostname or "").lower()
+                b_skey = scheme_agnostic_key(b["url"])
+                if b_skey in used_keys:
+                    continue
+                # Ensure every #2~#4 failover backup uses a genuinely independent host from #1 (and distinct from other backups)
+                if b_host in used_hosts:
+                    continue
+                selected.append(b)
+                used_hosts.add(b_host)
+                used_keys.add(b_skey)
+
+            if not selected:
                 continue
-            verified.sort(key=lambda x: (x["score"], x["speed_kbps"]), reverse=True)
-            selected = verified[:max_lines]
             grp_items.append(
                 {
                     "name": canon,
@@ -1492,6 +1562,11 @@ def main() -> None:
                 grp_items = grp_items[:max_ch]
 
         grouped_channels[grp] = grp_items
+
+    multi_line_ch = sum(
+        1 for g in GROUP_ORDER for ch in grouped_channels[g] if len(ch["streams"]) >= 2
+    )
+    print(f"  Pinned primaries kept: {pinned_kept}/{len(pinned_map)} | Multi-line failover channels: {multi_line_ch}")
 
     # 5. Print VOD JSON-API results (already probed concurrently during the 7s live-window sleep)
     print(f"\nVOD JSON-API probe results ({len(vod_results)} feeds):")
@@ -1561,6 +1636,8 @@ def main() -> None:
         "frozen_hls_rejected": frozen_rejected,
         "total_channels": total_channels,
         "total_streams": total_streams,
+        "pinned_count": pinned_kept,
+        "multi_line_channels": multi_line_ch,
         "group_counts": group_counts,
         "key_channels": key_summary,
         "vod_ok": len(healthy_vod),

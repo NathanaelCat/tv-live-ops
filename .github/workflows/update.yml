@@ -1,34 +1,37 @@
-name: Update VOD Poster Wall and APIs
+name: Update Live Failover Backups and VOD Poster Wall
 
 on:
   schedule:
-    - cron: "0 22 * * *"  # 每天北京时间 06:00 仅刷新点播与豆瓣热播榜（禁止海外机房覆写国内直播源）
+    - cron: "0 22 * * *"  # 每天北京时间 06:00：保护 #1 国内主线不降级，自动刷新独立容灾备选线 #2~#4 与 5 个点播榜单
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  refresh-vod:
+  refresh-all:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python check_sources.py --vod-only
+      - name: Ensure ffmpeg/ffprobe
+        run: |
+          command -v ffprobe >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - run: python check_sources.py --ci-live-backup
         env:
           LIVE_BASE_URL: https://fastly.jsdelivr.net/gh/${{ github.repository }}@main/out
-      - name: Commit updated VOD configs
+      - name: Commit updated live backups & VOD configs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add out/kitkat_all.json out/kitkat_vod.json out/douban_home.json out/vod_drama.json out/vod_movie.json out/vod_top_movie.json out/vod_variety.json
-          git diff --cached --quiet || git commit -m "chore: refresh VOD & Douban poster wall"
+          git add out/live.m3u out/master_live.m3u out/master_live_cn.m3u out/master_live_v3.m3u out/status.json out/kitkat_all.json out/kitkat_vod.json out/douban_home.json out/vod_drama.json out/vod_movie.json out/vod_top_movie.json out/vod_variety.json
+          git diff --cached --quiet || git commit -m "chore: refresh failover live backups & VOD shelves"
           git push
-      - name: Purge jsDelivr CDN cache for VOD files
+      - name: Purge jsDelivr CDN cache
         run: |
-          for f in kitkat_all.json kitkat_vod.json douban_home.json vod_drama.json vod_movie.json vod_top_movie.json vod_variety.json; do
+          for f in live.m3u master_live.m3u master_live_cn.m3u master_live_v3.m3u status.json kitkat_all.json kitkat_vod.json douban_home.json vod_drama.json vod_movie.json vod_top_movie.json vod_variety.json; do
             curl -fsS --max-time 15 "https://purge.jsdelivr.net/gh/${{ github.repository }}@main/out/${f}" || true
             echo ""
           done
